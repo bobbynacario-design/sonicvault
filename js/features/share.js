@@ -124,7 +124,7 @@ function shareCurrentTrack() {
 }
 
 function syncSharedPlaylist(pl) {
-  if (!pl || !pl.shared || !window.fbPublishShare) return;
+  if (!pl || !pl.shared || !window.fbPublishShare || revokingShares.has('playlist:' + pl.id)) return;
   window.fbPublishShare('playlist', pl.id, buildPlaylistSharePayload(pl)).catch(function(err) {
     console.error('Playlist share sync failed:', err);
   });
@@ -451,7 +451,7 @@ function refreshSharedTracks() {
   if (!window.fbOwnerUser || !window.fbPublishShare || !window.svVaultSettingsLoaded) return;
   var sigs = loadShareSignatures();
   tracks.filter(function(track) { return track && track.shared; }).forEach(function(track) {
-    if (sigs[track.id] === trackShareSignature(track)) return;
+    if (revokingShares.has('track:' + track.id) || sigs[track.id] === trackShareSignature(track)) return;
     window.fbPublishShare('track', track.id, buildTrackSharePayload(track)).then(function() {
       rememberShareSignature(track);
     }).catch(function(e) { console.warn('Share refresh failed for', track.id, e); });
@@ -459,6 +459,7 @@ function refreshSharedTracks() {
 }
 
 async function shareTrack(id) {
+  if (revokingShares.has('track:' + id)) return;
   var track = getTrackById(id);
   if (!track) return;
   track.shared = true;
@@ -481,14 +482,27 @@ async function shareTrack(id) {
 // Deleting the public doc is the part that actually takes the link down.
 // Both the explicit Unshare buttons and the delete paths route through here
 // so a removed track can never leave a live public page behind.
+var revokingShares = new Set();
+
 async function revokeShare(kind, id) {
-  if (!window.fbUnpublishShare) return false;
+  var key = kind + ':' + id;
+  if (revokingShares.has(key)) return false;
+  revokingShares.add(key);
   try {
-    await window.fbUnpublishShare(kind, id);
-    return true;
-  } catch (e) {
-    console.error('Share revoke failed:', e);
+    showToast('Revoking public link…');
+    for (var attempt = 0; attempt < 3 && window.fbUnpublishShare && navigator.onLine !== false; attempt++) {
+      try {
+        if (await window.fbUnpublishShare(kind, id)) return true;
+      } catch (e) {
+        console.error('Share revoke failed:', e);
+        if (e.code === 'permission-denied' || e.code === 'unauthenticated') break;
+      }
+      if (attempt < 2) await new Promise(function(resolve) { setTimeout(resolve, 500 * (attempt + 1)); });
+    }
+    showToast('Could not confirm revocation. The link may still work. Check your connection and try again.');
     return false;
+  } finally {
+    revokingShares.delete(key);
   }
 }
 
@@ -496,22 +510,27 @@ async function unshareTrack(id) {
   var track = getTrackById(id);
   if (!track) return;
   if (!confirm('Revoke the public link for "' + track.title + '"? Anyone holding the link will stop being able to open it.')) return;
+  if (!await revokeShare('track', id)) return;
+  track = getVaultTrack(id);
+  if (!track) return;
   track.shared = false;
   persistTracks();
   renderTracks();
-  var ok = await revokeShare('track', id);
-  showToast(ok ? 'Public link revoked' : 'Marked private, but the public page could not be deleted');
+  showToast('Public link revoked');
 }
 
 async function unsharePlaylist(id) {
   var pl = getPlaylistById(id);
   if (!pl) return;
   if (!confirm('Revoke the public link for "' + pl.name + '"?')) return;
+  if (!await revokeShare('playlist', id)) return;
+  pl = getPlaylistById(id);
+  if (!pl) return;
   pl.shared = false;
   persistPlaylists();
   renderPlaylists();
-  var ok = await revokeShare('playlist', id);
-  showToast(ok ? 'Public link revoked' : 'Marked private, but the public page could not be deleted');
+  viewPlaylist(id);
+  showToast('Public link revoked');
 }
 
 function copyShareLink() {
@@ -547,6 +566,7 @@ function shareExternal(platform) {
 }
 
 async function sharePlaylist(id) {
+  if (revokingShares.has('playlist:' + id)) return;
   var pl = getPlaylistById(id);
   if (!pl) return;
   closeModal('modal-playlist-detail');

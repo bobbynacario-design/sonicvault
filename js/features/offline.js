@@ -8,6 +8,9 @@ var OFFLINE_CACHE_NAME = 'sv-offline-v1';   // sw.js keeps and serves this cache
 var OFFLINE_PROBE_PARAM = 'sv-offline';      // sw.js passes these downloads straight through
 var OFFLINE_TOPUP_DELAY_MS = 20000;
 var _offline = loadOfflineState();
+// Persisted sizes are hints only. Verify cache entries on this visit.
+var _offlineVerified = new Set();
+var _offlineErrors = new Set();
 var _offlineRun = null;                      // { playlistId, total, index, stopped }
 var _offlineTopUpTimer = null;
 
@@ -39,21 +42,22 @@ function offlineTracksOf(pl) {
 // How much of a kept playlist is on this device: songs and bytes.
 function offlineProgress(pl) {
   var list = offlineTracksOf(pl);
-  var saved = list.filter(function(track) { return _offline.files[track.audioURL]; });
+  var saved = list.filter(function(track) { return _offlineVerified.has(track.audioURL) && _offline.files[track.audioURL]; });
   var bytes = saved.reduce(function(sum, track) { return sum + Number(_offline.files[track.audioURL] || 0); }, 0);
   return { total:list.length, saved:saved.length, bytes:bytes };
 }
 
 async function downloadForOffline(cache, track) {
-  if (_offline.files[track.audioURL] && await cache.match(track.audioURL)) return true;
   var url = track.audioURL + (track.audioURL.indexOf('?') === -1 ? '?' : '&') + OFFLINE_PROBE_PARAM + '=1';
   var response = await fetch(url);
   if (!response.ok) throw new Error('HTTP ' + response.status);
   var blob = await response.blob();
+  if (!blob.size) throw new Error('Empty audio');
   await cache.put(track.audioURL, new Response(blob, {
     headers: { 'Content-Type': response.headers.get('Content-Type') || 'audio/mpeg', 'Content-Length': String(blob.size) }
   }));
   _offline.files[track.audioURL] = blob.size;
+  _offlineVerified.add(track.audioURL);
   saveOfflineState();
   return true;
 }
@@ -61,8 +65,8 @@ async function downloadForOffline(cache, track) {
 async function savePlaylistOffline(id, quiet) {
   var pl = getPlaylistById(id);
   if (!pl || _offlineRun || !offlineSupported()) return;
-  if (navigator.onLine === false) {
-    if (!quiet) showToast('You’re offline. Connect to save this playlist.');
+  if (navigator.onLine === false && !quiet) {
+    showToast('You’re offline. Connect to save this playlist.');
     return;
   }
   if (!isPlaylistOffline(id)) {
@@ -71,30 +75,59 @@ async function savePlaylistOffline(id, quiet) {
     // Ask the browser not to clear these files when space runs low.
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function() {});
   }
-  var list = offlineTracksOf(pl).filter(function(track) { return !_offline.files[track.audioURL]; });
+  var list = offlineTracksOf(pl);
   if (!list.length) { renderOfflineControls(id); return; }
-  _offlineRun = { playlistId:id, total:list.length, index:0, stopped:false, failed:0 };
-  renderOfflineControls(id);
-  var cache = await caches.open(OFFLINE_CACHE_NAME);
-  for (var i = 0; i < list.length; i++) {
-    if (_offlineRun.stopped || navigator.onLine === false) break;
-    _offlineRun.index = i;
+  var run = _offlineRun = { playlistId:id, total:list.length, index:0, stopped:false, checking:true };
+  _offlineErrors.delete(id);
+  try {
     renderOfflineControls(id);
-    try {
-      await downloadForOffline(cache, list[i]);
-    } catch (e) {
-      _offlineRun.failed++;
-      console.warn('Offline save skipped for', list[i].id, e);
+    var cache = await caches.open(OFFLINE_CACHE_NAME);
+    var missing = [];
+    var seen = new Set();
+    for (var track of list) {
+      if (run.stopped) break;
+      var url = track.audioURL;
+      if (seen.has(url)) continue;
+      seen.add(url);
+      var cached = await cache.match(url);
+      var size = cached && cached.status === 200
+        ? Number(cached.headers.get('Content-Length') ?? (await cached.blob()).size) : 0;
+      if (size > 0) {
+        _offline.files[url] = size;
+        _offlineVerified.add(url);
+      } else {
+        _offlineVerified.delete(url);
+        delete _offline.files[url];
+        missing.push(track);
+      }
     }
+    saveOfflineState();
+    run.checking = false;
+    run.total = missing.length;
+    for (var i = 0; i < missing.length; i++) {
+      if (run.stopped || navigator.onLine === false) break;
+      run.index = i;
+      renderOfflineControls(id);
+      try {
+        await downloadForOffline(cache, missing[i]);
+      } catch (e) {
+        console.warn('Offline save skipped for', missing[i].id, e);
+      }
+    }
+  } catch (e) {
+    _offlineErrors.add(id);
+    list.forEach(function(track) { _offlineVerified.delete(track.audioURL); });
+    console.warn('Offline storage unavailable', e);
+  } finally {
+    _offlineRun = null;
+    renderOfflineControls(id);
+    renderPlaylists();
   }
-  var run = _offlineRun;
-  _offlineRun = null;
-  renderOfflineControls(id);
-  renderPlaylists();
   if (!quiet) {
     var progress = offlineProgress(pl);
-    showToast(run.stopped ? 'Stopped. ' + progress.saved + ' of ' + progress.total + ' songs saved.'
-      : run.failed ? progress.saved + ' of ' + progress.total + ' songs saved. Try again for the rest.'
+    showToast(_offlineErrors.has(id) ? 'Cannot access offline storage. Try again.'
+      : run.stopped ? 'Stopped. ' + progress.saved + ' of ' + progress.total + ' songs saved.'
+      : progress.saved < progress.total ? progress.saved + ' of ' + progress.total + ' songs saved. Try again for the rest.'
       : '“' + pl.name + '” is ready offline');
   }
 }
@@ -107,18 +140,33 @@ function stopSavingOffline() {
 // still needs.
 async function removePlaylistOffline(id) {
   var pl = getPlaylistById(id);
-  delete _offline.playlists[id];
+  if (_offlineRun && _offlineRun.playlistId === id) {
+    showToast('Stop the download before removing the offline copy.');
+    return;
+  }
   var needed = {};
   Object.keys(_offline.playlists).forEach(function(otherId) {
+    if (otherId === String(id)) return;
     var other = getPlaylistById(otherId);
     if (other) offlineTracksOf(other).forEach(function(track) { needed[track.audioURL] = true; });
   });
-  var cache = offlineSupported() ? await caches.open(OFFLINE_CACHE_NAME) : null;
-  var urls = Object.keys(_offline.files).filter(function(url) { return !needed[url]; });
-  for (var i = 0; i < urls.length; i++) {
-    if (cache) await cache.delete(urls[i]);
-    delete _offline.files[urls[i]];
+  try {
+    var cache = await caches.open(OFFLINE_CACHE_NAME);
+    var urls = Object.keys(_offline.files).filter(function(url) { return !needed[url]; });
+    for (var i = 0; i < urls.length; i++) {
+      await cache.delete(urls[i]);
+      delete _offline.files[urls[i]];
+      _offlineVerified.delete(urls[i]);
+    }
+  } catch (e) {
+    saveOfflineState();
+    renderOfflineControls(id);
+    renderPlaylists();
+    showToast('Could not remove the offline copy. Check storage and try again.');
+    return;
   }
+  delete _offline.playlists[id];
+  _offlineErrors.delete(id);
   saveOfflineState();
   renderOfflineControls(id);
   renderPlaylists();
@@ -130,13 +178,12 @@ async function removePlaylistOffline(id) {
 function scheduleOfflineTopUp() {
   clearTimeout(_offlineTopUpTimer);
   _offlineTopUpTimer = setTimeout(async function() {
-    if (_offlineRun || navigator.onLine === false || !offlineSupported()) return;
+    if (_offlineRun || !offlineSupported()) return;
     var ids = Object.keys(_offline.playlists);
     for (var i = 0; i < ids.length; i++) {
       var pl = getPlaylistById(ids[i]);
-      if (!pl) continue;
-      var progress = offlineProgress(pl);
-      if (progress.saved < progress.total) await savePlaylistOffline(ids[i], true);
+      if (!pl || !isPlaylistOffline(ids[i])) continue;
+      await savePlaylistOffline(ids[i], true);
     }
   }, OFFLINE_TOPUP_DELAY_MS);
 }
@@ -152,6 +199,7 @@ function offlineControlsHTML(pl) {
 function offlineControlsInner(pl) {
   var id = pl.id;
   if (_offlineRun && _offlineRun.playlistId === id) {
+    if (_offlineRun.checking) return '<span class="offline-status">Checking offline files…</span>';
     return '<span class="offline-status">Saving ' + Math.min(_offlineRun.index + 1, _offlineRun.total) + ' of ' + _offlineRun.total + ' songs for offline…</span>'
       + '<button type="button" class="sec-action" onclick="stopSavingOffline()">Stop</button>';
   }
@@ -161,7 +209,12 @@ function offlineControlsInner(pl) {
       + '<span class="offline-status">' + (count ? 'Saves its ' + count + ' song' + (count === 1 ? '' : 's') + ' to this device.' : 'No songs to save yet.') + '</span>';
   }
   var progress = offlineProgress(pl);
-  var done = progress.saved >= progress.total;
+  if (!progress.total) return '<span class="offline-status">No songs to save yet.</span>';
+  if (_offlineErrors.has(id)) {
+    return '<span class="offline-status">Offline storage unavailable.</span>'
+      + '<button type="button" class="sec-action" onclick="savePlaylistOffline(' + jsq(id) + ')">Retry</button>';
+  }
+  var done = progress.total > 0 && progress.saved === progress.total;
   return '<span class="offline-status' + (done ? ' is-ready' : '') + '">' + (done
       ? 'Offline on this device · ' + progress.total + ' song' + (progress.total === 1 ? '' : 's') + ' · ' + formatFileSize(progress.bytes)
       : progress.saved + ' of ' + progress.total + ' songs saved for offline') + '</span>'

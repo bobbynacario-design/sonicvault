@@ -390,7 +390,10 @@ function playlistMeta(items) {
 
 function playlistBadges(pl) {
   var out = '';
-  if (typeof isPlaylistOffline === 'function' && isPlaylistOffline(pl.id)) out += '<span class="pl-badge">' + icon('download') + 'Offline</span>';
+  if (typeof isPlaylistOffline === 'function' && isPlaylistOffline(pl.id)) {
+    var progress = offlineProgress(pl);
+    if (progress.total && progress.saved === progress.total) out += '<span class="pl-badge">' + icon('download') + 'Offline</span>';
+  }
   if (pl.shared) out += '<span class="pl-badge is-shared">Public link</span>';
   return out;
 }
@@ -482,11 +485,11 @@ function addPlaylist() {
   showToast('Playlist created');
 }
 
-function deletePlaylist(id) {
+async function deletePlaylist(id) {
   var doomed = getPlaylistById(id);
   var wasShared = !!(doomed && doomed.shared);
   if (!confirm(wasShared ? 'Delete this playlist and revoke its public link?' : 'Delete this playlist?')) return;
-  if (wasShared) revokeShare('playlist', id);
+  if (wasShared && !await revokeShare('playlist', id)) return;
   playlists = playlists.filter(function(pl) { return pl.id !== id; });
   if (_editingPlaylistId === id) _editingPlaylistId = '';
   persistPlaylists();
@@ -574,6 +577,7 @@ function viewPlaylist(id) {
 
   document.getElementById('pld-body').innerHTML = html;
   openModal('modal-playlist-detail');
+  if (offlineLine && !_offlineRun) savePlaylistOffline(id, true);
 }
 
 function playlistRow(pl, track, index) {
@@ -612,8 +616,8 @@ function keepPlaylistOffline(id) {
   viewPlaylist(id);
 }
 
-function deletePlaylistFromDialog(id) {
-  deletePlaylist(id);
+async function deletePlaylistFromDialog(id) {
+  await deletePlaylist(id);
   if (!getPlaylistById(id)) closeModal('modal-playlist-detail');
 }
 

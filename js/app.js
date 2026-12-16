@@ -4,7 +4,7 @@
 // (fbSave/fbSaveTrack out, svApplyRemoteTracks/refreshAll back in).
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, doc, collection, setDoc, getDoc, getDocs, deleteDoc, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, doc, collection, setDoc, getDoc, getDocFromServer, getDocsFromServer, deleteDoc, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 const firebaseConfig = {
@@ -141,34 +141,39 @@ async function fbDeleteTrack(id) {
   }
 }
 
-async function fbReadTracks() {
-  var snap = await getDocs(collection(db, TRACKS_PATH));
-  var list = [];
-  snap.forEach(function(d) { list.push(d.data()); });
-  return list;
-}
-
-// One-time lift from the legacy single document. Non-destructive: the old
-// document is left exactly where it is, so it stays a free rollback copy.
+// The old document remains a rollback copy. An empty collection alone
+// cannot tell us whether an owner deliberately deleted the last track.
 async function migrateTracksToCollection() {
-  var existing = await getDocs(collection(db, TRACKS_PATH));
-  if (!existing.empty) return 0;
-  var legacy = await getDoc(doc(db, USER_PATH, 'tracks'));
-  if (!legacy.exists()) return 0;
-  var arr = [];
-  try { arr = JSON.parse(legacy.data().value); } catch (e) { arr = []; }
-  if (!Array.isArray(arr) || !arr.length) return 0;
+  var marker = doc(db, USER_PATH, 'tracksMigrationV1');
+  var state = await getDocFromServer(marker);
+  if (state.exists() && state.data().complete) return;
+  var offset = state.exists() ? state.data().offset : 0;
+  if (!offset) {
+    var existing = await getDocsFromServer(collection(db, TRACKS_PATH));
+    if (!existing.empty) {
+      await setDoc(marker, { complete: true });
+      return existing;
+    }
+  }
+  var legacy = await getDocFromServer(doc(db, USER_PATH, 'tracks'));
+  var arr = legacy.exists() ? JSON.parse(legacy.data().value) : [];
+  if (!Array.isArray(arr) || offset > arr.length) throw new Error('Invalid legacy track backup');
+  if (!arr.length || (!offset && !window.confirm('The vault is empty. Restore ' + arr.length + ' tracks from the old backup? Cancel keeps the vault empty and leaves the backup untouched.'))) {
+    await setDoc(marker, { complete: true });
+    return;
+  }
   setSyncStatus('syncing', 'Upgrading vault');
-  // Batches cap at 500 operations.
-  for (var i = 0; i < arr.length; i += 400) {
+  // Commit the checkpoint with the tracks so interrupted upgrades resume
+  // without overwriting earlier batches or mistaking them for completion.
+  for (var i = offset; i < arr.length; i += 400) {
     var batch = writeBatch(db);
     arr.slice(i, i + 400).forEach(function(track) {
       if (track && track.id) batch.set(doc(db, TRACKS_PATH, String(track.id)), cleanTrackForWrite(track));
     });
+    var next = Math.min(i + 400, arr.length);
+    batch.set(marker, { offset: next, complete: next === arr.length });
     await batch.commit();
   }
-  console.info('Migrated ' + arr.length + ' tracks to per-track documents');
-  return arr.length;
 }
 
 async function fbPublishShare(kind, id, data) {
@@ -230,13 +235,7 @@ async function fbLoadAll() {
     window.svVaultSettingsLoaded = true;
     var tracksResult = await loadTracksFromServer();
     if (window.svApplyRemoteTracks) window.svApplyRemoteTracks(tracksResult.list);
-    if (tracksResult.source === 'legacy') {
-      // Playlists and settings are syncing; only the per-track collection is
-      // unreachable. Say which, rather than collapsing it into "Local only".
-      setSyncStatus('error', 'Track sync blocked');
-    } else {
-      setSyncStatus('ok', 'Synced');
-    }
+    setSyncStatus('ok', 'Synced');
     settleBoot();
     if (window.refreshAll) window.refreshAll();
   } catch (e) {
@@ -247,25 +246,14 @@ async function fbLoadAll() {
   }
 }
 
-// Prefer per-track documents, but fall back to the legacy single document if
-// the collection cannot be read. The migration deliberately left that document
-// in place; without this, a rules problem on the new collection means the
-// vault reads as empty on any device whose local cache is cold.
+// On read failure fbLoadAll keeps the local cache. Never apply the old
+// rollback copy as current data when the server is unavailable.
 async function loadTracksFromServer() {
-  try {
-    await migrateTracksToCollection();
-    var list = await fbReadTracks();
-    subscribeTracks();
-    return { list: list, source: 'collection' };
-  } catch (e) {
-    console.error('Per-track collection unavailable (' + (e && e.code) + '); '
-      + 'falling back to the legacy tracks document. Check that the '
-      + 'sonicvault-bob-tracks rules are deployed.', e);
-    var snap = await getDoc(doc(db, USER_PATH, 'tracks'));
-    if (!snap.exists()) throw e;
-    var val = JSON.parse(snap.data().value);
-    return { list: Array.isArray(val) ? val : [], source: 'legacy' };
-  }
+  var snap = await migrateTracksToCollection() || await getDocsFromServer(collection(db, TRACKS_PATH));
+  var list = [];
+  snap.forEach(function(d) { list.push(d.data()); });
+  subscribeTracks();
+  return { list: list };
 }
 
 let _privateUnsubs = [];

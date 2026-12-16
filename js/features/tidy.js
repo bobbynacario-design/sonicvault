@@ -85,12 +85,18 @@ function applyAllTidyTakes() {
 // One copy kept: the other's plays, days, karaoke takes and playlist places
 // move onto it (mergedTrackFields), and the other goes, its share link
 // with it. The file stays on Cloudinary, like any deleted song's.
-function mergeTidyDuplicate(keepId, dropId) {
+async function mergeTidyDuplicate(keepId, dropId) {
   var keep = getVaultTrack(keepId);
   var drop = getVaultTrack(dropId);
   if (!keep || !drop) return;
   if (!confirm('Keep “' + (keep.title || 'Untitled') + '” and remove its duplicate “' + (drop.title || 'Untitled') + '”? Plays, karaoke takes and playlist places move to the one kept.'
       + (drop.shared ? ' The duplicate’s public link stops working.' : ''))) return;
+  if (drop.shared) {
+    if (!await revokeShare('track', dropId)) return;
+    keep = getVaultTrack(keepId);
+    drop = getVaultTrack(dropId);
+    if (!keep || !drop) return;
+  }
   var merged = mergedTrackFields(keep, drop);
   Object.keys(merged).forEach(function(key) {
     if (merged[key] === null) delete keep[key];
