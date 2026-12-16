@@ -16,6 +16,23 @@ var playlists = window.playlists;
 var appSettings = window.appSettings;
 // tracks above is only the old localStorage copy, on the first visit after
 // the cache moved; the IndexedDB copy arrives a moment later.
+var deletedTracks = [];
+var deletedPlaylists = [];
+
+// Tombstones stay in the normal owner documents, but never enter search,
+// playback, recommendations or public share payloads.
+function applyVaultTracks(list) {
+  deletedTracks = list.filter(function(t) { return t.deletedAt; });
+  tracks = window.tracks = list.filter(function(t) { return !t.deletedAt; });
+}
+
+function applyVaultPlaylists(list) {
+  deletedPlaylists = list.filter(function(p) { return p.deletedAt; });
+  playlists = window.playlists = list.filter(function(p) { return !p.deletedAt; });
+}
+
+applyVaultTracks(tracks);
+applyVaultPlaylists(playlists);
 hydrateTrackCache();
 
 // Lyric timings from the first lyric-sync build were stored in a shape
@@ -34,6 +51,7 @@ function getPlaylistById(id) {
 }
 
 function getPlaylistTracks(pl) {
+  if (pl && pl.rules) return matchSmartTracks(tracks, pl.rules);
   if (pl && Array.isArray(pl.tracks) && pl.tracks.length) return pl.tracks.slice();
   return (pl && pl.trackIds || []).map(function(id) { return getTrackById(id); }).filter(Boolean);
 }
@@ -41,7 +59,7 @@ function getPlaylistTracks(pl) {
 function persistPlaylists() {
   window.playlists = playlists;
   if (_coverDemoActive) return;
-  save('playlists', playlists);
+  save('playlists', playlists.concat(deletedPlaylists));
   playlists.forEach(function(pl) {
     if (pl.shared) syncSharedPlaylist(pl);
   });
@@ -58,7 +76,7 @@ function persistTracks() {
   }
   // IndexedDB keeps the whole array as the offline cache; Firestore gets
   // only the documents that actually changed.
-  cacheTracks(tracks);
+  cacheTracks(tracks.concat(deletedTracks));
   syncTrackDocs();
   invalidateFilterCache();
   if (typeof scheduleShareRefresh === 'function') scheduleShareRefresh();

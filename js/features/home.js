@@ -183,7 +183,7 @@ function renderLibraryHome() {
   }
 
   if (!tracks.length) {
-    el.innerHTML = '<div class="section-card"><div class="section-inner"><div class="empty-state"><strong>Start your private label.</strong>Upload your first Suno track or let the watcher auto-import from your downloads folder. SonicVault will build the cover system, the discovery rails, and the listening-first player on top of the same data model you already use.<div class="modal-actions" style="justify-content:center;margin-top:1rem"><button class="sec-action primary" onclick="switchView(\'upload\')">Import first track</button><button class="sec-action" onclick="startCoverDemo()">Preview cover styles</button></div></div></div></div>';
+    el.innerHTML = '<div class="section-card"><div class="section-inner"><div class="empty-state"><strong>Start your private label.</strong>Upload your first Suno track or let the watcher auto-import from your downloads folder. SonicVault will build the cover system, the discovery rails, and the listening-first player on top of the same data model you already use.<div class="modal-actions" style="justify-content:center;margin-top:1rem"><button class="sec-action primary" onclick="switchView(\'upload\')">Import first track</button><button class="sec-action" onclick="startCoverDemo()">Preview cover styles</button>' + (deletedTracks.length ? '<button class="sec-action" onclick="openBin()">Recycle bin</button>' : '') + '</div></div></div></div>';
     return;
   }
 

@@ -477,14 +477,14 @@ function playTrack(id) {
 
 function playPlaylist(playlistId) {
   var pl = getPlaylistById(playlistId);
-  if (!pl || !pl.trackIds || !pl.trackIds.length) return;
-  startPlayback(pl.trackIds[0], pl.trackIds.slice(), pl.name);
+  var ids = playlistSongIds(pl);
+  if (ids.length) startPlayback(ids[0], ids, pl.name);
 }
 
 function playPlaylistTrack(playlistId, trackId) {
   var pl = getPlaylistById(playlistId);
   if (!pl) return;
-  startPlayback(trackId, pl.trackIds.slice(), pl.name);
+  startPlayback(trackId, playlistSongIds(pl), pl.name);
 }
 
 function playNext() {

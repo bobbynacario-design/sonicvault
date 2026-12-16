@@ -95,18 +95,17 @@ function hydrateTrackCache() {
   return svIdbGet('tracks').then(function(saved) {
     var cached = Array.isArray(saved) ? saved : (Array.isArray(legacy) ? legacy : null);
     if (cached && !_tracksFromServer && !tracks.length) {
-      tracks = cached.map(function(track) {
+      applyVaultTracks(cached.map(function(track) {
         if (track && track.lyricSync) track.lyricSync = cloudSafeLyricSync(track.lyricSync);
         return track;
-      });
-      window.tracks = tracks;
+      }));
       invalidateFilterCache();
       if (window.refreshAll) window.refreshAll();
     }
     _trackCacheReady = true;
     // Moving from localStorage: copy the library across, then free the space.
     if (Array.isArray(legacy)) {
-      return svIdbSet('tracks', tracks.length ? tracks : legacy).then(function() {
+      return svIdbSet('tracks', tracks.concat(deletedTracks)).then(function() {
         try { localStorage.removeItem('sv_tracks'); } catch (e) {}
       });
     }

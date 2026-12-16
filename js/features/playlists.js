@@ -4,7 +4,7 @@
 function addTrackToPlaylist(playlistId, trackId) {
   var playlist = getPlaylistById(playlistId);
   var track = getTrackById(trackId);
-  if (!playlist || !track) return;
+  if (!playlist || playlist.rules || !track) return;
   playlist.trackIds = playlist.trackIds || [];
   if (playlist.trackIds.indexOf(trackId) === -1) {
     playlist.trackIds.push(trackId);
@@ -25,7 +25,7 @@ function duplicatePlaylist(id) {
     name: source.name + ' Copy',
     color: source.color || '#F08B62',
     desc: source.desc || '',
-    trackIds: (source.trackIds || []).slice(),
+    trackIds: playlistSongIds(source),
     shared: false
   };
   playlists.unshift(copy);
@@ -389,7 +389,7 @@ function playlistMeta(items) {
 }
 
 function playlistBadges(pl) {
-  var out = '';
+  var out = pl.rules ? '<span class="pl-badge">Smart</span>' : '';
   if (typeof isPlaylistOffline === 'function' && isPlaylistOffline(pl.id)) {
     var progress = offlineProgress(pl);
     if (progress.total && progress.saved === progress.total) out += '<span class="pl-badge">' + icon('download') + 'Offline</span>';
@@ -440,9 +440,9 @@ function buildSmartMixCard(mix) {
 // Play the playlist from a random track with shuffle on.
 function playPlaylistShuffled(id) {
   var pl = getPlaylistById(id);
-  if (!pl || !pl.trackIds || !pl.trackIds.length) return;
+  var ids = playlistSongIds(pl);
+  if (!ids.length) return;
   if (!_shuffleMode) toggleShuffle();
-  var ids = pl.trackIds.slice();
   startPlayback(ids[Math.floor(Math.random() * ids.length)], ids, pl.name);
 }
 
@@ -488,13 +488,9 @@ function addPlaylist() {
 async function deletePlaylist(id) {
   var doomed = getPlaylistById(id);
   var wasShared = !!(doomed && doomed.shared);
-  if (!confirm(wasShared ? 'Delete this playlist and revoke its public link?' : 'Delete this playlist?')) return;
+  if (!confirm(wasShared ? 'Move this playlist to the recycle bin and revoke its public link?' : 'Move this playlist to the recycle bin?')) return;
   if (wasShared && !await revokeShare('playlist', id)) return;
-  playlists = playlists.filter(function(pl) { return pl.id !== id; });
-  if (_editingPlaylistId === id) _editingPlaylistId = '';
-  persistPlaylists();
-  renderPlaylists();
-  renderTracks();
+  moveToBin('playlist', id);
 }
 
 function viewPlaylist(id) {
@@ -514,21 +510,24 @@ function viewPlaylist(id) {
     }
     if (isPrivatePlaylist) {
       var offlineOn = typeof isPlaylistOffline === 'function' && isPlaylistOffline(pl.id);
-      actions += (pl.shared
+      actions += (pl.rules
+          ? '<button type="button" class="sec-action" onclick="openSmartEditor(' + jsq(pl.id) + ')">Edit rules</button>'
+          : pl.shared
           ? '<button type="button" class="sec-action is-shared" onclick="unsharePlaylist(' + jsq(pl.id) + ')">Revoke link</button>'
           : '<button type="button" class="sec-action" onclick="sharePlaylist(' + jsq(pl.id) + ')">Share</button>')
         + '<div class="card-menu-wrap">'
         +   '<button type="button" class="icon-btn card-menu-btn" id="menubtn-pld" aria-haspopup="menu" aria-expanded="false" aria-label="More for this playlist" onclick="toggleCardMenu(\'pld\', event)">' + icon('more') + '</button>'
         +   '<div class="card-menu drops-down" id="menu-pld" role="menu" aria-label="Playlist actions">'
-        +     '<button role="menuitem" onclick="closeAllCardMenus();setPlaylistEditMode(' + jsq(pl.id) + ', true)">Edit details and order</button>'
-        +     (items.length > 1 ? '<button role="menuitem" onclick="closeAllCardMenus();shufflePlaylistMix(' + jsq(pl.id) + ')">Shuffle the order</button>' : '')
-        +     '<button role="menuitem" onclick="closeAllCardMenus();duplicatePlaylist(' + jsq(pl.id) + ')">Duplicate</button>'
+        +     (pl.rules ? '' : '<button role="menuitem" onclick="closeAllCardMenus();setPlaylistEditMode(' + jsq(pl.id) + ', true)">Edit details and order</button>')
+        +     (!pl.rules && items.length > 1 ? '<button role="menuitem" onclick="closeAllCardMenus();shufflePlaylistMix(' + jsq(pl.id) + ')">Shuffle the order</button>' : '')
+        +     '<button role="menuitem" onclick="closeAllCardMenus();duplicatePlaylist(' + jsq(pl.id) + ')">' + (pl.rules ? 'Make a fixed copy to edit or share' : 'Duplicate') + '</button>'
+        +     (items.length && items.some(hasZipAudio) ? '<button role="menuitem" onclick="closeAllCardMenus();downloadPlaylistZip(' + jsq(pl.id) + ')">Download ZIP</button>' : '')
         +     (typeof offlineSupported === 'function' && offlineSupported() && offlineTracksOf(pl).length
                 ? (offlineOn
                     ? '<button role="menuitem" onclick="closeAllCardMenus();removePlaylistOffline(' + jsq(pl.id) + ').then(function(){viewPlaylist(' + jsq(pl.id) + ')})">Remove offline copy</button>'
                     : '<button role="menuitem" onclick="closeAllCardMenus();keepPlaylistOffline(' + jsq(pl.id) + ')">Keep offline</button>')
                 : '')
-        +     '<button role="menuitem" class="is-danger" onclick="closeAllCardMenus();deletePlaylistFromDialog(' + jsq(pl.id) + ')">Delete playlist</button>'
+        +     '<button role="menuitem" class="is-danger" onclick="closeAllCardMenus();deletePlaylistFromDialog(' + jsq(pl.id) + ')">Move to recycle bin</button>'
         +   '</div>'
         + '</div>';
     } else {
@@ -548,6 +547,7 @@ function viewPlaylist(id) {
     +   '<div class="pld-meta">' + esc(playlistMeta(items)) + (plays ? ' \u00b7 ' + fmtCompactNumber(plays) + (plays === 1 ? ' play' : ' plays') : '') + playlistBadges(pl) + '</div>'
     +   (actions ? '<div class="pl-actions">' + actions + '</div>' : '')
     +   offlineLine
+    +   (isPrivatePlaylist ? '<div id="playlist-download" role="status"></div>' : '')
     + '</div>'
     + '</div>';
 
@@ -566,7 +566,7 @@ function viewPlaylist(id) {
   }
 
   if (!items.length) {
-    html += '<div class="pl-empty in-dialog">Add tracks from a track\u2019s menu in the library, or with Add to playlist in the player.'
+    html += pl.rules ? '<div class="pl-empty in-dialog">No matches yet. Edit the rules or import more songs.</div>' : '<div class="pl-empty in-dialog">Add tracks from a track\u2019s menu in the library, or with Add to playlist in the player.'
       + '<button type="button" class="sec-action" onclick="' + close + ';switchView(\'library\')">Browse the library</button></div>';
   } else {
     html += (isEditing ? '<div class="pld-hint">Move tracks with the arrows<span class="pld-hint-drag">, or drag them</span>.</div>' : '')
@@ -577,6 +577,7 @@ function viewPlaylist(id) {
 
   document.getElementById('pld-body').innerHTML = html;
   openModal('modal-playlist-detail');
+  if (isPrivatePlaylist) renderZipProgress();
   if (offlineLine && !_offlineRun) savePlaylistOffline(id, true);
 }
 

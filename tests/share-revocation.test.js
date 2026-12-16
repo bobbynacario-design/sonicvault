@@ -10,7 +10,7 @@ function vault() {
     playlists: [{ id: 'p', shared: true, trackIds: ['a'] }],
     _audio: { addEventListener() {} }, document: { addEventListener() {} }, navigator: { onLine: true },
     console: { error() {} }, setTimeout: fn => fn(), confirm: () => true,
-    _currentTrack: null, messages: [], writes: [], closed: false,
+    _playQueueIds: [], deletedTracks: [], deletedPlaylists: [], _currentTrack: null, messages: [], writes: [], closed: false,
     getTrackById: id => ctx.tracks.find(t => t.id === id),
     getVaultTrack: id => ctx.getTrackById(id),
     getPlaylistById: id => ctx.playlists.find(p => p.id === id),
@@ -22,7 +22,7 @@ function vault() {
     refreshAll() {}, invalidateVisualWaveform() {}
   });
   ctx.window = ctx;
-  for (const name of ['share','library','playlists','tidy']) {
+  for (const name of ['recycle','share','library','playlists','tidy']) {
     const file = path.join(__dirname, '../js/features', name + '.js');
     vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
   }

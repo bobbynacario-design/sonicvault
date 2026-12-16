@@ -124,7 +124,7 @@ function shareCurrentTrack() {
 }
 
 function syncSharedPlaylist(pl) {
-  if (!pl || !pl.shared || !window.fbPublishShare || revokingShares.has('playlist:' + pl.id)) return;
+  if (!pl || pl.rules || !pl.shared || !window.fbPublishShare || revokingShares.has('playlist:' + pl.id)) return;
   window.fbPublishShare('playlist', pl.id, buildPlaylistSharePayload(pl)).catch(function(err) {
     console.error('Playlist share sync failed:', err);
   });
@@ -568,7 +568,7 @@ function shareExternal(platform) {
 async function sharePlaylist(id) {
   if (revokingShares.has('playlist:' + id)) return;
   var pl = getPlaylistById(id);
-  if (!pl) return;
+  if (!pl || pl.rules) return;
   closeModal('modal-playlist-detail');
   pl.shared = true;
   persistPlaylists();

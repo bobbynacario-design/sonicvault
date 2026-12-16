@@ -66,11 +66,19 @@ function setPlayButton(btn, playing) {
   btn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
 }
 
-function showToast(msg) {
+var _toastTimer;
+function showToast(msg, undo) {
+  clearTimeout(_toastTimer);
   var el = document.getElementById('sv-toast');
   el.textContent = msg;
   el.classList.add('show');
-  setTimeout(function() { el.classList.remove('show'); }, 2500);
+  if (typeof undo === 'function') {
+    var button = document.createElement('button');
+    button.textContent = 'Undo';
+    button.onclick = undo;
+    el.appendChild(button);
+  }
+  _toastTimer = setTimeout(function() { el.classList.remove('show'); el.textContent = ''; }, typeof undo === 'function' ? 8000 : 2500);
 }
 
 function tickClock() {

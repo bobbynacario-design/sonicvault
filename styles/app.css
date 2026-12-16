@@ -4343,3 +4343,20 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
   .cost-table .cost-wide{display:none}
   .cost-model-sub{display:block}
 }
+
+/* Vault management */
+.manage-modal p,.manage-row small,.manage-toolbar span{font-size:13px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+.manage-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.9rem;margin:1rem 0}
+.manage-modal .form-label{display:block;min-width:0}
+.manage-modal .form-input{display:block;margin-top:.45rem;text-transform:none;letter-spacing:normal}
+.manage-toolbar,.manage-row{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.65rem 0}
+.manage-row+.manage-row{border-top:1px solid var(--rim2)}
+.manage-row>div,.manage-row>span{flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
+.manage-row strong,.manage-row small{display:block}
+.manage-row strong{font-size:14px}
+.manage-list{max-height:38vh;overflow:auto;overscroll-behavior:contain}
+#bulk-items{max-height:28vh}
+#bulk-items label{cursor:pointer}
+#bulk-items input{width:18px;height:18px;accent-color:var(--accent-dynamic)}
+#sv-toast.show button{pointer-events:auto;border:0;background:none;color:var(--accent-dynamic);font-weight:bold;cursor:pointer;padding:.5rem .7rem;margin-left:.5rem}
+@media(max-width:640px){.pl-actions,.section-action-row{flex-wrap:wrap}.manage-modal{padding:1rem}}

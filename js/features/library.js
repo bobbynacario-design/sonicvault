@@ -332,7 +332,7 @@ function buildTrackCard(track) {
                       : '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();shareTrack(' + jsq(track.id) + ')">Share&hellip;</button>')
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openStoryClip(' + jsq(track.id) + ')">Make a story clip</button>'
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();startRadio(' + jsq(track.id) + ')">Start radio</button>' + compareMenuItem(track) + lyricsFileMenuItems(track)
-    +               '<button role="menuitem" class="is-danger" onclick="event.stopPropagation();closeAllCardMenus();deleteTrack(' + jsq(track.id) + ')">Delete track</button>'
+    +               '<button role="menuitem" class="is-danger" onclick="event.stopPropagation();closeAllCardMenus();deleteTrack(' + jsq(track.id) + ')">Move to recycle bin</button>'
     +             '</div>'
     +           '</div>'
     +         '</div>'
@@ -477,7 +477,7 @@ function buildTrackRow(track, index) {
                 : '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();shareTrack(' + jsq(track.id) + ')">Share&hellip;</button>')
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openStoryClip(' + jsq(track.id) + ')">Make a story clip</button>'
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();startRadio(' + jsq(track.id) + ')">Start radio</button>' + compareMenuItem(track) + lyricsFileMenuItems(track)
-    +         '<button role="menuitem" class="is-danger" onclick="event.stopPropagation();closeAllCardMenus();deleteTrack(' + jsq(track.id) + ')">Delete track</button>'
+    +         '<button role="menuitem" class="is-danger" onclick="event.stopPropagation();closeAllCardMenus();deleteTrack(' + jsq(track.id) + ')">Move to recycle bin</button>'
     +       '</div>'
     +     '</div>'
     +   '</div>'
@@ -587,10 +587,10 @@ async function deleteTrack(id) {
   var doomed = getTrackById(id);
   var wasShared = !!(doomed && doomed.shared);
   if (!confirm(wasShared
-      ? 'Delete this track and revoke its public link?'
-      : 'Delete this track from SonicVault?')) return;
+      ? 'Move this track to the recycle bin and revoke its public link?'
+      : 'Move this track to the recycle bin?')) return;
   if (wasShared && !await revokeShare('track', id)) return;
-  removeTrackFromVault(id);
+  moveToBin('track', id);
 }
 
 // Both callers confirm and revoke any public link before changing the vault.
@@ -601,6 +601,7 @@ function removeTrackFromVault(id) {
   });
   persistTracks();
   invalidateVisualWaveform(id);
+  if (_playQueueIds.includes(id)) setPlaybackQueue(_playQueueIds.filter(function(t) { return t !== id; }), _playQueueLabel);
   persistPlaylists();
   if (_currentTrack && _currentTrack.id === id) {
     _audio.pause();

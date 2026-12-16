@@ -5,9 +5,9 @@ function buildVaultBackup() {
     app: 'sonicvault',
     format: BACKUP_FORMAT,
     exported: new Date().toISOString(),
-    counts: { tracks: tracks.length, playlists: playlists.length },
-    tracks: tracks,
-    playlists: playlists,
+    counts: { tracks: tracks.length, playlists: playlists.length, recycled: deletedTracks.length + deletedPlaylists.length },
+    tracks: tracks.concat(deletedTracks),
+    playlists: playlists.concat(deletedPlaylists),
     // No AI worker token in a file that may be copied anywhere.
     settings: stripVaultSecrets(appSettings)
   };
@@ -27,7 +27,7 @@ function downloadBlob(filename, mime, text) {
 }
 
 function exportVault() {
-  if (!tracks.length && !playlists.length) { showToast('Nothing in the vault to export yet'); return; }
+  if (!tracks.length && !playlists.length && !deletedTracks.length && !deletedPlaylists.length) { showToast('Nothing in the vault to export yet'); return; }
   var text = JSON.stringify(buildVaultBackup(), null, 2);
   downloadBlob('sonicvault-' + backupStamp() + '.json', 'application/json', text);
   showToast('Exported ' + tracks.length + ' tracks (' + formatFileSize(text.length) + ')');
@@ -50,8 +50,8 @@ function exportVaultM3U() {
 }
 
 function applyBackup(data) {
-  window.tracks = data.tracks;
-  window.playlists = data.playlists;
+  applyVaultTracks(data.tracks);
+  applyVaultPlaylists(data.playlists);
   // A backup carries no worker settings; the vault keeps the ones it has.
   var aiWorker = appSettings && appSettings.aiWorker;
   window.appSettings = stripVaultSecrets(data.settings);
@@ -61,7 +61,7 @@ function applyBackup(data) {
   appSettings = window.appSettings;
   invalidateFilterCache();
   persistTracks();
-  save('playlists', playlists);
+  save('playlists', playlists.concat(deletedPlaylists));
   save('settings', appSettings);
   window.refreshAll();
   showToast('Restored ' + tracks.length + ' tracks from the backup');
@@ -92,9 +92,10 @@ function restoreVault(files) {
 function renderBackupPanel() {
   var summary = document.getElementById('backup-summary');
   if (summary) {
-    summary.textContent = (tracks.length || playlists.length)
+    var recycled = deletedTracks.length + deletedPlaylists.length;
+    summary.textContent = (tracks.length || playlists.length || recycled)
       ? tracks.length + (tracks.length === 1 ? ' track' : ' tracks') + ' and '
-        + playlists.length + (playlists.length === 1 ? ' playlist' : ' playlists') + ' ready to export.'
+        + playlists.length + (playlists.length === 1 ? ' playlist' : ' playlists') + (recycled ? ' plus ' + recycled + ' in the recycle bin' : '') + ' ready to export.'
       : 'Nothing in the vault to export yet.';
   }
   var row = document.getElementById('backup-m3u-row');

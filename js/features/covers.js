@@ -46,11 +46,15 @@ function makeCoverDemoTracks() {
   });
 }
 
+var _binBeforeDemo = null;
 var _tracksBeforeDemo = null;
 var _playlistsBeforeDemo = null;
 
 function startCoverDemo() {
   if (!_coverDemoActive) {
+    _binBeforeDemo = [deletedTracks, deletedPlaylists];
+    deletedTracks = [];
+    deletedPlaylists = [];
     _tracksBeforeDemo = tracks;
     _playlistsBeforeDemo = playlists;
   }
@@ -74,6 +78,11 @@ function startCoverDemo() {
 // owner, the sign-in page comes back.
 function exitCoverDemo(quiet) {
   _coverDemoActive = false;
+  if (_binBeforeDemo) {
+    deletedTracks = _binBeforeDemo[0];
+    deletedPlaylists = _binBeforeDemo[1];
+    _binBeforeDemo = null;
+  }
   tracks = _tracksBeforeDemo || [];
   playlists = _playlistsBeforeDemo || load('playlists', []);
   _tracksBeforeDemo = _playlistsBeforeDemo = null;

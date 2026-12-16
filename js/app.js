@@ -226,7 +226,7 @@ async function fbLoadAll() {
       var snap = await getDoc(doc(db, USER_PATH, k));
       if (!snap.exists()) continue;
       var val = JSON.parse(snap.data().value);
-      if (k === 'playlists') window.playlists = Array.isArray(val) ? val : [];
+      if (k === 'playlists') window.applyVaultPlaylists(Array.isArray(val) ? val : []);
       if (k === 'settings') window.appSettings = val || {};
       localStorage.setItem('sv_' + k, JSON.stringify(val));
     }
@@ -280,7 +280,7 @@ function startPrivateSync() {
       // copy here would wipe it from the UI while it sat in the retry queue.
       if (window.svHasPendingWrite && window.svHasPendingWrite(k)) return;
       var val = JSON.parse(snap.data().value);
-      if (k === 'playlists') window.playlists = Array.isArray(val) ? val : [];
+      if (k === 'playlists') window.applyVaultPlaylists(Array.isArray(val) ? val : []);
       if (k === 'settings') window.appSettings = val || {};
       localStorage.setItem('sv_' + k, JSON.stringify(val));
       setSyncStatus('ok', 'Synced');

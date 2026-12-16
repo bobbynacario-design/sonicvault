@@ -293,7 +293,8 @@ function updateExpandedPlayer() {
   }).join('') + moreHTML : '<div class="empty-state" style="padding:1rem"><strong style="font-size:24px;margin-bottom:.3rem">No queue yet</strong>Play something to build the queue.</div>';
   observeQueueSentinel();
 
-  document.getElementById('xp-playlist-list').innerHTML = playlists.length ? playlists.map(function(playlist) {
+  var manual = playlists.filter(function(pl) { return !pl.rules; });
+  document.getElementById('xp-playlist-list').innerHTML = manual.length ? manual.map(function(playlist) {
     var present = (playlist.trackIds || []).indexOf(_currentTrack.id) !== -1;
     return '<div class="playlist-chip"><div class="playlist-chip-copy"><div class="playlist-chip-title">' + esc(playlist.name) + '</div><div class="playlist-chip-sub">' + esc(playlist.desc || (playlist.trackIds || []).length + ' track mix') + '</div></div><button class="sec-action' + (present ? '' : ' primary') + '" onclick="addTrackToPlaylist(' + jsq(playlist.id) + ', ' + jsq(_currentTrack.id) + ')">' + (present ? 'Added' : 'Add') + '</button></div>';
   }).join('') : '<div class="empty-state" style="padding:1rem"><strong style="font-size:24px;margin-bottom:.3rem">No playlists yet</strong>Create a playlist on the playlist page, then add the current track here.</div>';

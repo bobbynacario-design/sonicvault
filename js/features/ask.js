@@ -30,7 +30,10 @@ function askAvailable() {
 function askCatalog(now) {
   var cached = _ask.catalog;
   if (cached && cached.count === tracks.length && now.getTime() - cached.at < ASK_CATALOG_TTL_MS) return cached.text;
-  _ask.catalog = { text:buildAskCatalog(tracks, playlists, now), at:now.getTime(), count:tracks.length };
+  var resolved = playlists.map(function(pl) {
+    return pl.rules ? Object.assign({}, pl, { trackIds:playlistSongIds(pl) }) : pl;
+  });
+  _ask.catalog = { text:buildAskCatalog(tracks, resolved, now), at:now.getTime(), count:tracks.length };
   return _ask.catalog.text;
 }
 

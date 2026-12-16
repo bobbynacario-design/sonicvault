@@ -6,10 +6,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SonicVault">
 <meta name="theme-color" content="#090b12">
-<link rel="icon" type="image/svg+xml" href="assets/icons/sonicvault-mark.svg?v=20261216b">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png?v=20261216b">
-<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=20261216b">
-<link rel="manifest" href="manifest.webmanifest?v=20261216b">
+<link rel="icon" type="image/svg+xml" href="assets/icons/sonicvault-mark.svg?v=20261216c">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png?v=20261216c">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=20261216c">
+<link rel="manifest" href="manifest.webmanifest?v=20261216c">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="A private editorial vault for AI-generated music. Curate tracks, build mixtapes, and stream from anywhere.">
 <meta property="og:type" content="website">
@@ -21,8 +21,8 @@
 <meta name="twitter:description" content="Curate tracks, build mixtapes, and stream your AI-generated music from anywhere.">
 <title>SonicVault - Private AI Music Vault</title>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@500;700;800&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<script type="module" src="js/app.js?v=20261216b"></script>
-<link rel="stylesheet" href="styles/app.css?v=20261216b">
+<script type="module" src="js/app.js?v=20261216c"></script>
+<link rel="stylesheet" href="styles/app.css?v=20261216c">
 </head>
 <body>
 <!-- Icon sprite. Every glyph in the app is <svg class="ic"><use href="#i-NAME"/></svg>,
@@ -129,7 +129,7 @@
     </div>
   </main>
 </div>
-<script src="js/first-paint.js?v=20261216b"></script>
+<script src="js/first-paint.js?v=20261216c"></script>
 <!-- Unsynced writes are a data-loss state, so they get a persistent bar with
      an action rather than the 10px status pill, which the next operation
      overwrites within a second. -->
@@ -228,6 +228,8 @@
           <button class="sec-action filter-toggle" id="filter-toggle"
                   aria-expanded="false" aria-controls="filter-stack"
                   onclick="toggleFilterPanel()">Filters</button>
+          <button class="sec-action" onclick="openBulkEditor()">Bulk edit</button>
+          <button class="sec-action" onclick="openBin()">Recycle bin</button>
           <div class="active-filter-chips" id="active-filter-chips"></div>
           <button class="sec-action versions-toggle" id="versions-toggle" aria-pressed="true" title="Show each song once, with its versions together" onclick="toggleGroupVersions()">Group versions</button>
           <div class="view-switch" role="group" aria-label="Library view">
@@ -262,6 +264,8 @@
             <div class="section-title">Playlists</div>
           </div>
           <div class="section-action-row">
+            <button class="sec-action" onclick="openBin()">Recycle bin</button>
+            <button class="sec-action" onclick="openSmartEditor()">Smart playlist</button>
             <button class="sec-action primary" onclick="openModal('modal-playlist')">New playlist</button>
           </div>
         </div>
@@ -606,6 +610,63 @@
 </div>
 </div><!-- /app-main -->
 </div><!-- /app-shell -->
+
+<datalist id="choices-genre"></datalist>
+<datalist id="choices-mood"></datalist>
+<datalist id="choices-source"></datalist>
+<datalist id="choices-aiEnergy"></datalist>
+<div class="modal-overlay" id="modal-bulk" role="dialog" aria-modal="true" aria-labelledby="bulk-title">
+  <div class="modal manage-modal">
+    <div class="modal-title" id="bulk-title">Bulk edit</div>
+    <p>Choose tracks from your filtered library. Each version is listed separately.</p>
+    <form id="bulk-form" onsubmit="saveBulkEdits();return false">
+      <div class="manage-toolbar">
+        <button type="button" class="sec-action" onclick="countBulk(true)">Select all matches</button>
+        <button type="button" class="sec-action" onclick="countBulk(false)">Clear</button>
+        <span id="bulk-count" role="status"></span>
+      </div>
+      <div class="manage-list" id="bulk-items" onchange="countBulk()"></div>
+      <p>Blank fields keep their current values.</p>
+      <div class="manage-fields">
+        <label class="form-label">Genre<input class="form-input" name="genre" maxlength="60" list="choices-genre"></label>
+        <label class="form-label">Mood<input class="form-input" name="mood" maxlength="60" list="choices-mood"></label>
+        <label class="form-label">Add tags<input class="form-input" name="tags" maxlength="180" placeholder="Acoustic, Live"></label>
+      </div>
+      <div class="modal-actions"><button type="button" class="sec-action" onclick="closeModal('modal-bulk')">Cancel</button><button class="sec-action primary" id="bulk-save" disabled>Apply changes</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-smart" role="dialog" aria-modal="true" aria-labelledby="smart-title">
+  <div class="modal manage-modal">
+    <div class="modal-title" id="smart-title">Smart playlist</div>
+    <p>Songs that match every rule appear automatically, newest first. Make a fixed copy to share the current songs.</p>
+    <form id="smart-form" oninput="previewSmart()" onsubmit="saveSmartPlaylist();return false">
+        <label class="form-label">Playlist name<input class="form-input" name="title" id="smart-name" required maxlength="80"></label>
+      <div class="manage-fields">
+        <label class="form-label">Genre<input class="form-input" name="genre" data-rule maxlength="60" list="choices-genre"></label>
+        <label class="form-label">Mood<input class="form-input" name="mood" data-rule maxlength="60" list="choices-mood"></label>
+        <label class="form-label">Source<input class="form-input" name="source" data-rule maxlength="60" list="choices-source"></label>
+        <label class="form-label">Energy<input class="form-input" name="energy" data-rule maxlength="60" list="choices-aiEnergy"></label>
+        <label class="form-label">Tag<input class="form-input" name="tag" data-rule maxlength="60"></label>
+        <label class="form-label">Title, prompt, lyrics or filename<input class="form-input" name="query" data-rule maxlength="60"></label>
+        <label class="form-label">Maximum plays<input class="form-input" name="maxPlays" data-rule type="number" min="0"></label>
+        <label class="form-label">Added in the last (days)<input class="form-input" name="days" data-rule type="number" min="1"></label>
+      </div>
+      <p id="smart-preview" role="status"></p>
+      <div class="modal-actions"><button type="button" class="sec-action" onclick="closeModal('modal-smart')">Cancel</button><button class="sec-action primary">Save smart playlist</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-bin" role="dialog" aria-modal="true" aria-labelledby="bin-title">
+  <div class="modal manage-modal">
+    <div class="modal-title" id="bin-title">Recycle bin</div>
+    <p>Items stay here until you delete them forever. Restoring keeps public links off and skips shared playlists.</p>
+    <div id="bin-items" class="manage-list"></div>
+    <div class="modal-actions"><button type="button" class="sec-action" onclick="closeModal('modal-bin')">Close</button></div>
+  </div>
+</div>
 
 <div class="modal-overlay" id="modal-playlist" role="dialog" aria-modal="true" aria-labelledby="modal-playlist-title">
   <div class="modal">
@@ -1057,80 +1118,84 @@
      global scope, which is what lets the inline onclick handlers above reach
      feature functions. On deploy, bump the ?v= token on every local asset
      together; sw.js serves them cache-first. -->
-<script src="js/data/util.js?v=20261216b"></script>
-<script src="js/data/tracks.js?v=20261216b"></script>
-<script src="js/data/covers.js?v=20261216b"></script>
-<script src="js/data/artwork.js?v=20261216b"></script>
-<script src="js/data/lyric-sync.js?v=20261216b"></script>
-<script src="js/data/metadata.js?v=20261216b"></script>
-<script src="js/data/waveform.js?v=20261216b"></script>
-<script src="js/data/routes.js?v=20261216b"></script>
-<script src="js/data/backup-format.js?v=20261216b"></script>
-<script src="js/data/create.js?v=20261216b"></script>
-<script src="js/data/ai-config.js?v=20261216b"></script>
-<script src="js/data/versions.js?v=20261216b"></script>
-<script src="js/data/meaning.js?v=20261216b"></script>
-<script src="js/data/story.js?v=20261216b"></script>
-<script src="js/data/radio.js?v=20261216b"></script>
-<script src="js/data/lrc.js?v=20261216b"></script>
-<script src="js/data/translations.js?v=20261216b"></script>
-<script src="js/data/moments.js?v=20261216b"></script>
-<script src="js/data/stems.js?v=20261216b"></script>
-<script src="js/data/takes.js?v=20261216b"></script>
-<script src="js/data/listening.js?v=20261216b"></script>
-<script src="js/data/tidy.js?v=20261216b"></script>
-<script src="js/data/costs.js?v=20261216b"></script>
-<script src="js/data/song-lab.js?v=20261216b"></script>
-<script src="js/data/ask.js?v=20261216b"></script>
-<script src="js/data/release.js?v=20261216b"></script>
-<script src="js/data/release-cover.js?v=20261216b"></script>
-<script src="js/features/store.js?v=20261216b"></script>
-<script src="js/features/vault.js?v=20261216b"></script>
-<script src="js/features/sync.js?v=20261216b"></script>
-<script src="js/features/shell.js?v=20261216b"></script>
-<script src="js/features/modals.js?v=20261216b"></script>
-<script src="js/features/routes.js?v=20261216b"></script>
-<script src="js/features/covers.js?v=20261216b"></script>
-<script src="js/features/artwork.js?v=20261216b"></script>
-<script src="js/features/lyric-sync.js?v=20261216b"></script>
-<script src="js/features/waveform.js?v=20261216b"></script>
-<script src="js/features/media-session.js?v=20261216b"></script>
-<script src="js/features/player.js?v=20261216b"></script>
-<script src="js/features/playback-extras.js?v=20261216b"></script>
-<script src="js/features/expanded-player.js?v=20261216b"></script>
-<script src="js/features/library.js?v=20261216b"></script>
-<script src="js/features/versions.js?v=20261216b"></script>
-<script src="js/features/meaning.js?v=20261216b"></script>
-<script src="js/features/story.js?v=20261216b"></script>
-<script src="js/features/karaoke.js?v=20261216b"></script>
-<script src="js/features/singer.js?v=20261216b"></script>
-<script src="js/features/sing.js?v=20261216b"></script>
-<script src="js/features/translate.js?v=20261216b"></script>
-<script src="js/features/radio.js?v=20261216b"></script>
-<script src="js/features/song-story.js?v=20261216b"></script>
-<script src="js/features/compare.js?v=20261216b"></script>
-<script src="js/features/listens.js?v=20261216b"></script>
-<script src="js/features/follow.js?v=20261216b"></script>
-<script src="js/features/home.js?v=20261216b"></script>
-<script src="js/features/insights.js?v=20261216b"></script>
-<script src="js/features/listening.js?v=20261216b"></script>
-<script src="js/features/tidy.js?v=20261216b"></script>
-<script src="js/features/release.js?v=20261216b"></script>
-<script src="js/features/release-cover.js?v=20261216b"></script>
-<script src="js/features/costs.js?v=20261216b"></script>
-<script src="js/features/playlists.js?v=20261216b"></script>
-<script src="js/features/offline.js?v=20261216b"></script>
-<script src="js/features/share.js?v=20261216b"></script>
-<script src="js/features/edit-track.js?v=20261216b"></script>
-<script src="js/features/ai-metadata.js?v=20261216b"></script>
-<script src="js/features/describe.js?v=20261216b"></script>
-<script src="js/features/upload.js?v=20261216b"></script>
-<script src="js/features/create.js?v=20261216b"></script>
-<script src="js/features/song-lab.js?v=20261216b"></script>
-<script src="js/features/ask.js?v=20261216b"></script>
-<script src="js/features/backup.js?v=20261216b"></script>
-<script src="js/features/sign-in.js?v=20261216b"></script>
-<script src="js/features/keyboard.js?v=20261216b"></script>
-<script src="js/boot.js?v=20261216b"></script>
+<script src="js/data/util.js?v=20261216c"></script>
+<script src="js/data/tracks.js?v=20261216c"></script>
+<script src="js/data/covers.js?v=20261216c"></script>
+<script src="js/data/artwork.js?v=20261216c"></script>
+<script src="js/data/lyric-sync.js?v=20261216c"></script>
+<script src="js/data/metadata.js?v=20261216c"></script>
+<script src="js/data/waveform.js?v=20261216c"></script>
+<script src="js/data/routes.js?v=20261216c"></script>
+<script src="js/data/backup-format.js?v=20261216c"></script>
+<script src="js/data/create.js?v=20261216c"></script>
+<script src="js/data/ai-config.js?v=20261216c"></script>
+<script src="js/data/versions.js?v=20261216c"></script>
+<script src="js/data/meaning.js?v=20261216c"></script>
+<script src="js/data/story.js?v=20261216c"></script>
+<script src="js/data/radio.js?v=20261216c"></script>
+<script src="js/data/lrc.js?v=20261216c"></script>
+<script src="js/data/translations.js?v=20261216c"></script>
+<script src="js/data/moments.js?v=20261216c"></script>
+<script src="js/data/playlist-zip.js?v=20261216c"></script>
+<script src="js/data/stems.js?v=20261216c"></script>
+<script src="js/data/takes.js?v=20261216c"></script>
+<script src="js/data/listening.js?v=20261216c"></script>
+<script src="js/data/tidy.js?v=20261216c"></script>
+<script src="js/data/costs.js?v=20261216c"></script>
+<script src="js/data/song-lab.js?v=20261216c"></script>
+<script src="js/data/ask.js?v=20261216c"></script>
+<script src="js/data/release.js?v=20261216c"></script>
+<script src="js/data/release-cover.js?v=20261216c"></script>
+<script src="js/features/store.js?v=20261216c"></script>
+<script src="js/features/vault.js?v=20261216c"></script>
+<script src="js/features/sync.js?v=20261216c"></script>
+<script src="js/features/shell.js?v=20261216c"></script>
+<script src="js/features/modals.js?v=20261216c"></script>
+<script src="js/features/routes.js?v=20261216c"></script>
+<script src="js/features/covers.js?v=20261216c"></script>
+<script src="js/features/artwork.js?v=20261216c"></script>
+<script src="js/features/lyric-sync.js?v=20261216c"></script>
+<script src="js/features/waveform.js?v=20261216c"></script>
+<script src="js/features/media-session.js?v=20261216c"></script>
+<script src="js/features/player.js?v=20261216c"></script>
+<script src="js/features/playback-extras.js?v=20261216c"></script>
+<script src="js/features/expanded-player.js?v=20261216c"></script>
+<script src="js/features/manage.js?v=20261216c"></script>
+<script src="js/features/recycle.js?v=20261216c"></script>
+<script src="js/features/playlist-download.js?v=20261216c"></script>
+<script src="js/features/library.js?v=20261216c"></script>
+<script src="js/features/versions.js?v=20261216c"></script>
+<script src="js/features/meaning.js?v=20261216c"></script>
+<script src="js/features/story.js?v=20261216c"></script>
+<script src="js/features/karaoke.js?v=20261216c"></script>
+<script src="js/features/singer.js?v=20261216c"></script>
+<script src="js/features/sing.js?v=20261216c"></script>
+<script src="js/features/translate.js?v=20261216c"></script>
+<script src="js/features/radio.js?v=20261216c"></script>
+<script src="js/features/song-story.js?v=20261216c"></script>
+<script src="js/features/compare.js?v=20261216c"></script>
+<script src="js/features/listens.js?v=20261216c"></script>
+<script src="js/features/follow.js?v=20261216c"></script>
+<script src="js/features/home.js?v=20261216c"></script>
+<script src="js/features/insights.js?v=20261216c"></script>
+<script src="js/features/listening.js?v=20261216c"></script>
+<script src="js/features/tidy.js?v=20261216c"></script>
+<script src="js/features/release.js?v=20261216c"></script>
+<script src="js/features/release-cover.js?v=20261216c"></script>
+<script src="js/features/costs.js?v=20261216c"></script>
+<script src="js/features/playlists.js?v=20261216c"></script>
+<script src="js/features/offline.js?v=20261216c"></script>
+<script src="js/features/share.js?v=20261216c"></script>
+<script src="js/features/edit-track.js?v=20261216c"></script>
+<script src="js/features/ai-metadata.js?v=20261216c"></script>
+<script src="js/features/describe.js?v=20261216c"></script>
+<script src="js/features/upload.js?v=20261216c"></script>
+<script src="js/features/create.js?v=20261216c"></script>
+<script src="js/features/song-lab.js?v=20261216c"></script>
+<script src="js/features/ask.js?v=20261216c"></script>
+<script src="js/features/backup.js?v=20261216c"></script>
+<script src="js/features/sign-in.js?v=20261216c"></script>
+<script src="js/features/keyboard.js?v=20261216c"></script>
+<script src="js/boot.js?v=20261216c"></script>
 </body>
 </html>

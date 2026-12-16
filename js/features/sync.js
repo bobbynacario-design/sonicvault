@@ -165,11 +165,12 @@ function hasPendingTrackWrite(id) {
   return Object.prototype.hasOwnProperty.call(_offlineQueue, trackQueueKey(id));
 }
 
-function queueTrackOp(op, id, track) {
+function queueTrackOp(op, id, track, batch) {
   var key = trackQueueKey(id);
   var seq = ++_writeSeq;
   _queuedSeq[key] = seq;
   _offlineQueue[key] = { kind: 'track', op: op, id: id, value: op === 'set' ? stripAudioData(track) : null };
+  if (batch) { batch.push(key); return; }
   persistOfflineQueue();
   renderSyncBanner();
   pushQueued(key, _offlineQueue[key], seq);
@@ -178,16 +179,25 @@ function queueTrackOp(op, id, track) {
 // Diff the live array against server-confirmed state: writes for anything
 // new or changed, deletes for anything that has gone.
 function syncTrackDocs() {
+  var batch = [];
   var seen = {};
-  tracks.forEach(function(track) {
+  tracks.concat(deletedTracks).forEach(function(track) {
     if (!track || !track.id) return;
     seen[track.id] = 1;
-    if (_trackShadow[track.id] === trackFingerprint(track)) return;
-    queueTrackOp('set', track.id, track);
+    var pending = _offlineQueue[trackQueueKey(track.id)];
+    if (pending ? pending.op === 'set' && trackFingerprint(pending.value) === trackFingerprint(track)
+                : _trackShadow[track.id] === trackFingerprint(track)) return;
+    queueTrackOp('set', track.id, track, batch);
   });
   Object.keys(_trackShadow).forEach(function(id) {
-    if (!seen[id]) queueTrackOp('delete', id, null);
+    var pending = _offlineQueue[trackQueueKey(id)];
+    if (!seen[id] && (!pending || pending.op !== 'delete')) queueTrackOp('delete', id, null, batch);
   });
+  // Write the whole selection once before starting any network operations.
+  if (!batch.length) return;
+  persistOfflineQueue();
+  renderSyncBanner();
+  batch.forEach(function(key) { pushQueued(key, _offlineQueue[key], _queuedSeq[key]); });
 }
 
 // Server state for the tracks collection. Anything with an unconfirmed local
@@ -203,15 +213,23 @@ window.svApplyRemoteTracks = function(remoteList) {
   Object.keys(_trackShadow).forEach(function(id) {
     if (!byId[id] && !hasPendingTrackWrite(id)) delete _trackShadow[id];
   });
-  tracks.forEach(function(track) {
-    if (track && track.id && hasPendingTrackWrite(track.id)) byId[track.id] = track;
+  var seenLocal = new Set();
+  tracks.concat(deletedTracks).forEach(function(track) {
+    if (track && track.id && hasPendingTrackWrite(track.id)) {
+      byId[track.id] = track;
+      seenLocal.add(track.id);
+    }
+  });
+  Object.values(_offlineQueue).forEach(function(entry) {
+    if (!entry || entry.kind !== 'track') return;
+    if (entry.op === 'delete') delete byId[entry.id];
+    else if (entry.value && !seenLocal.has(entry.id)) byId[entry.id] = entry.value;
   });
   var next = Object.keys(byId).map(function(id) { return byId[id]; });
   next.sort(compareNewestFirst);
-  window.tracks = next;
-  tracks = next;
+  applyVaultTracks(next);
   _tracksFromServer = true;
-  cacheTracks(tracks);
+  cacheTracks(next);
   invalidateFilterCache();
 };
 
@@ -227,6 +245,7 @@ function pushQueued(key, entry, seq) {
   }
   promise.then(function(ok) {
     if (!ok) { scheduleRetry(); return; }
+    if (_queuedSeq[key] !== seq) return;
     if (entry && entry.kind === 'track') {
       if (entry.op === 'delete') delete _trackShadow[entry.id];
       else _trackShadow[entry.id] = trackFingerprint(entry.value);
