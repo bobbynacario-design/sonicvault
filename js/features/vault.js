@@ -40,6 +40,7 @@ function getPlaylistTracks(pl) {
 
 function persistPlaylists() {
   window.playlists = playlists;
+  if (_coverDemoActive) return;
   save('playlists', playlists);
   playlists.forEach(function(pl) {
     if (pl.shared) syncSharedPlaylist(pl);

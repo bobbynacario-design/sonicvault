@@ -2,6 +2,23 @@
 // diff that feeds it, and the banner that owns up to unsaved changes.
 
 var _offlineQueue = JSON.parse(localStorage.getItem('sv_offline_queue') || '{}');
+// Older demo sessions queued a full playlist replacement on sign-in.
+// Discard only unmistakable demo-only writes. Never replace an owner's
+// cloud playlists with an empty list or touch mixed/private queues.
+(function discardDemoPlaylistWrite() {
+  var pending = _offlineQueue.playlists;
+  if (!Array.isArray(pending) || !pending.length || !pending.every(function(pl) {
+    return pl && Array.isArray(pl.trackIds) && pl.trackIds.length &&
+      pl.trackIds.every(function(id) { return /^demo-cover-[0-7]$/.test(id); });
+  })) return;
+  delete _offlineQueue.playlists;
+  persistOfflineQueue();
+  if (JSON.stringify(playlists) === JSON.stringify(pending)) {
+    playlists = window.playlists = [];
+    try { localStorage.removeItem('sv_playlists'); } catch (e) {}
+  }
+})();
+
 // A queue left by the single-document build holds the entire tracks array
 // under one key. Fan it out to per-track entries so nothing queued before
 // this upgrade is lost.
