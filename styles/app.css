@@ -4379,3 +4379,30 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
 #project-picks [hidden]{display:none}
 #project-picks label{cursor:pointer}
 @media(max-width:850px){.project-grid{grid-template-columns:1fr;gap:.6rem}.project-grid section+section{border:0;border-top:1px solid var(--rim2);padding:1rem 0 0}}
+
+/* Listening suggestions and Up next */
+#discovery:empty{display:none}
+.discover-head,.queue-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.discover-head .rail-title{margin:0 auto 0 0}
+.discover-head+.section-sub{margin-top:.55rem}
+.discover-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:.55rem;margin:.8rem 0}
+.discover-song{display:flex;align-items:center;text-align:left;color:inherit;background:none;border:1px solid var(--rim2);border-radius:16px;gap:.7rem;cursor:pointer;min-width:0;padding:.65rem;font:inherit}
+.discover-song:hover,.discover-head [aria-pressed="true"]{background:var(--accent-dynamic-soft);border-color:var(--accent-ghost)}
+.discover-song .cover-art{flex:none}
+.discover-song>span{min-width:0}
+.discover-song strong,.discover-song small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.discover-song strong{font-size:14px}
+.discover-song small{color:var(--muted);margin-top:.25rem;font-size:12px}
+.queue-toolbar{margin:.6rem 0}
+.queue-toolbar input{min-width:120px;flex:1}
+.queue-item.queue-target{box-shadow:inset 0 2px 0 var(--accent-dynamic);background:var(--accent-dynamic-soft)}
+.queue-item[draggable="true"] .queue-num{cursor:grab}
+.queue-reorder{display:grid;grid-template-columns:repeat(2,auto);gap:4px}
+.queue-reorder button{width:28px;height:26px}
+.queue-reorder button:last-child:nth-child(3){grid-column:2;grid-row:1/3;height:100%;font-size:18px}
+@media(max-width:760px),(pointer:coarse){
+  .queue-item .queue-reorder{display:flex;flex-direction:row;grid-column:1/-1;justify-content:flex-end}
+  .queue-reorder button,.queue-reorder button:last-child:nth-child(3){min-height:44px;min-width:44px}
+  .queue-state:empty{display:none}
+  .queue-item .queue-state{grid-column:1/-1}
+}

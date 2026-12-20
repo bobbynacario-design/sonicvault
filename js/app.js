@@ -4,7 +4,7 @@
 // (fbSave/fbSaveTrack out, svApplyRemoteTracks/refreshAll back in).
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, doc, collection, setDoc, getDoc, getDocFromServer, getDocsFromServer, deleteDoc, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, doc, collection, setDoc, getDoc, getDocFromServer, getDocsFromServer, deleteDoc, writeBatch, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 const firebaseConfig = {
@@ -278,6 +278,10 @@ function startPrivateSync() {
   // The tracks collection is subscribed from fbLoadAll(), after the one-time
   // migration has run -- subscribing first would deliver an empty snapshot
   // while the legacy document still held the whole library.
+  var owner = window.fbOwnerUser.uid;
+  _privateUnsubs.push(onSnapshot(doc(db, USER_PATH, 'playback'), function(snap) {
+    if (snap.exists() && window.fbOwnerUser && owner === window.fbOwnerUser.uid) window.receivePlayback(snap.data());
+  }, function(e) { console.warn('Playback sync unavailable', e); }));
   ['playlists', 'settings', 'projects'].forEach(function(k) {
     var unsub = onSnapshot(doc(db, USER_PATH, k), function(snap) {
       if (!snap.exists()) return;
@@ -356,6 +360,17 @@ window.fbLoadAll = fbLoadAll;
 window.fbPublishShare = fbPublishShare;
 window.fbUnpublishShare = fbUnpublishShare;
 window.fbLoadPublicRoute = fbLoadPublicRoute;
+// An offline device reconnecting must not replace a more recent listen.
+window.fbSavePlayback = function(mark, uid) {
+  var ref = doc(db, USER_PATH, 'playback');
+  return runTransaction(db, async function(tx) {
+    var snap = await tx.get(ref);
+    if (!window.fbOwnerUser || window.fbOwnerUser.uid !== uid) return null;
+    if (snap.exists() && snap.data().at >= mark.at) return snap.data();
+    tx.set(ref, mark);
+    return null;
+  });
+};
 window.fbStartPrivateSync = startPrivateSync;
 window.fbSignIn = fbSignIn;
 window.fbSignOutOwner = fbSignOutOwner;
@@ -367,6 +382,7 @@ onAuthStateChanged(auth, function(user) {
   // of silently signing the phantom session out.
   var ownerCandidate = !!(user && user.email);
   window.fbOwnerUser = ownerCandidate ? { email:user.email, uid:user.uid || '' } : null;
+  window.selectPlaybackOwner(ownerCandidate ? user.uid : '');
   if (ownerCandidate) {
     startPrivateSync();
     if (window.svFlushQueue) window.svFlushQueue();

@@ -20,18 +20,19 @@ _audio.volume = _userVolume;
 _audio.defaultPlaybackRate = _playbackRate;
 _audio.playbackRate = _playbackRate;
 
-function setPlaybackQueue(ids, label) {
+function setPlaybackQueue(ids, label, pinId) {
   var next = (ids || []).slice();
   var changed = next.length !== _playQueueIds.length || next.some(function(id, i) { return id !== _playQueueIds[i]; });
   _playQueueIds = next;
   _playQueueLabel = label || 'Vault';
-  if (_shuffleMode && (changed || _shuffleOrder.length !== _playQueueIds.length)) rebuildShuffleOrder();
+  if (_shuffleMode && (changed || _shuffleOrder.length !== _playQueueIds.length)) rebuildShuffleOrder(pinId);
+  if (changed) _queueRevision++;
   if (_currentTrack) updateMediaSession();
 }
 
 // Fisher-Yates over the canonical queue. The current track is pinned to
 // the front so toggling shuffle mid-listen never causes an instant skip.
-function rebuildShuffleOrder() {
+function rebuildShuffleOrder(pinId) {
   var ids = _playQueueIds.slice();
   for (var i = ids.length - 1; i > 0; i--) {
     var j = Math.floor(Math.random() * (i + 1));
@@ -39,11 +40,12 @@ function rebuildShuffleOrder() {
     ids[i] = ids[j];
     ids[j] = temp;
   }
-  if (_currentTrack) {
-    var idx = ids.indexOf(_currentTrack.id);
+  pinId = pinId || (_currentTrack && _currentTrack.id);
+  if (pinId) {
+    var idx = ids.indexOf(pinId);
     if (idx > 0) {
       ids.splice(idx, 1);
-      ids.unshift(_currentTrack.id);
+      ids.unshift(pinId);
     }
   }
   _shuffleOrder = ids;
@@ -60,16 +62,8 @@ function getOrderedQueueTracks() {
 // driving playback (shuffle order when shuffled, canonical queue otherwise),
 // so next/prev follow the new sequence immediately.
 function moveQueueTrack(id, dir) {
-  var useShuffle = _shuffleMode && _shuffleOrder.length === _playQueueIds.length;
-  var arr = (useShuffle ? _shuffleOrder : _playQueueIds).slice();
-  var idx = arr.indexOf(id);
-  if (idx === -1) return;
-  var target = idx + dir;
-  if (target < 0 || target >= arr.length) return;
-  var tmp = arr[target]; arr[target] = arr[idx]; arr[idx] = tmp;
-  if (useShuffle) _shuffleOrder = arr; else _playQueueIds = arr;
-  if (_currentTrack) updateMediaSession();
-  updateExpandedPlayer();
+  var ids = _shuffleMode && _shuffleOrder.length === _playQueueIds.length ? _shuffleOrder : _playQueueIds;
+  dropQueueSong(id, ids.indexOf(id) + dir);
 }
 
 // Play next / Add to queue (the track menus): the song goes right after the
@@ -90,9 +84,7 @@ function queueSong(id, where) {
   var shuffled = _shuffleMode && _shuffleOrder.length === _playQueueIds.length;
   _playQueueIds = queueWithSong(_playQueueIds, _currentTrack.id, id, where);
   if (shuffled) _shuffleOrder = queueWithSong(_shuffleOrder, _currentTrack.id, id, where);
-  updateMediaSession();
-  updateNowPlaying();
-  if (typeof updateExpandedPlayer === 'function') updateExpandedPlayer();
+  queueUpdated();
   showToast((where === 'next' ? 'Playing next: ' : 'Added to queue: ') + (track.title || 'Untitled'));
 }
 
@@ -112,9 +104,7 @@ function queueSongs(ids) {
     _playQueueIds = queueWithSong(_playQueueIds, _currentTrack.id, id, 'end');
     if (shuffled) _shuffleOrder = queueWithSong(_shuffleOrder, _currentTrack.id, id, 'end');
   });
-  updateMediaSession();
-  updateNowPlaying();
-  if (typeof updateExpandedPlayer === 'function') updateExpandedPlayer();
+  queueUpdated();
   showToast('Added ' + list.length + (list.length === 1 ? ' song' : ' songs') + ' to the queue');
 }
 
@@ -164,7 +154,7 @@ function toggleShuffle() {
   if (_shuffleMode) rebuildShuffleOrder();
   savePlayerPrefs();
   updatePlayerModeUI();
-  if (_currentTrack) updateNowPlaying();
+  if (_currentTrack) queueUpdated();
   showToast(_shuffleMode ? 'Shuffle on' : 'Shuffle off');
 }
 
@@ -172,7 +162,7 @@ function cycleRepeat() {
   _repeatMode = _repeatMode === 'off' ? 'all' : (_repeatMode === 'all' ? 'one' : 'off');
   savePlayerPrefs();
   updatePlayerModeUI();
-  if (_currentTrack) updateNowPlaying();
+  if (_currentTrack) queueUpdated();
   showToast(_repeatMode === 'off' ? 'Repeat off' : (_repeatMode === 'all' ? 'Repeat queue' : 'Repeat one'));
 }
 
@@ -197,6 +187,7 @@ function cyclePlaybackRate() {
   savePlayerPrefs();
   updatePlayerModeUI();
   updateMediaSessionPosition();
+  savePlaybackPosition(true);
   showToast('Speed ' + _playbackRate + 'x');
 }
 
@@ -380,7 +371,7 @@ _audio.addEventListener('ended', function() {
   }
   var next = getNextTrack();
   if (next) {
-    startPlayback(next.id, _playQueueIds, _playQueueLabel);
+    startPlayback(next.id, _playQueueIds, _playQueueLabel, null, true);
   } else {
     document.querySelectorAll('.track-card.playing').forEach(function(card) {
       card.classList.remove('playing');
@@ -411,24 +402,28 @@ function skippedTrack(leaving, next) {
   return vaultTrack;
 }
 
-function startPlayback(id, queueIds, queueLabel) {
+function startPlayback(id, queueIds, queueLabel, session, autoAdvance) {
   var track = getTrackById(id);
   if (!track) return;
+  if (!track.audioURL && !track.audioData) {
+    showToast('No audio source found for this track');
+    return;
+  }
   var privateTrack = tracks.find(function(item) { return item.id === id; }) || null;
 
   if (queueIds && queueIds.length) {
-    setPlaybackQueue(queueIds, queueLabel);
+    setPlaybackQueue(queueIds, queueLabel, id);
   } else {
     var filtered = getShelfQueueTracks().map(function(item) { return item.id; });
     if (filtered.length && filtered.indexOf(id) === -1) filtered = queueWithVersion(filtered, track);
-    setPlaybackQueue(filtered.length ? filtered : tracks.map(function(item) { return item.id; }), 'Filtered shelf');
+    setPlaybackQueue(filtered.length ? filtered : tracks.map(function(item) { return item.id; }), 'Filtered shelf', id);
   }
 
   document.querySelectorAll('.track-card.playing').forEach(function(card) {
     card.classList.remove('playing');
   });
 
-  if (_currentTrack && _currentTrack.id === id && _isPlaying) {
+  if (!session && _currentTrack && _currentTrack.id === id && _isPlaying) {
     _audio.pause();
     _isPlaying = false;
     updateNowPlaying();
@@ -438,16 +433,10 @@ function startPlayback(id, queueIds, queueLabel) {
 
   // Read before the new source resets the position. Songs that keep being
   // skipped drop out of the mixes and radio.
-  var skipped = skippedTrack(_currentTrack, track);
+  var skipped = session ? null : skippedTrack(_currentTrack, track);
   _currentTrack = track;
-  if (track.audioURL) {
-    _audio.src = track.audioURL;
-  } else if (track.audioData) {
-    _audio.src = track.audioData;
-  } else {
-    showToast('No audio source found for this track');
-    return;
-  }
+  beginPlaybackSource(track, session, autoAdvance);
+  _audio.src = track.audioURL || track.audioData;
   ensureWaveformForTrack(track);
 
   applyPlaybackRate();
@@ -457,6 +446,12 @@ function startPlayback(id, queueIds, queueLabel) {
   });
   _isPlaying = true;
   if (skipped) skipped.skipDays = addPlayDay(skipped.skipDays, new Date());
+  if (session) {
+    // A handoff continues the original listen. It is not a play or a skip.
+    updateNowPlaying();
+    renderTracks();
+    return;
+  }
   if (privateTrack) {
     privateTrack.plays = Number(privateTrack.plays || 0) + 1;
     privateTrack.playDays = addPlayDay(privateTrack.playDays, new Date());
@@ -507,6 +502,7 @@ function togglePlayback() {
     _audio.pause();
     _isPlaying = false;
   } else {
+    claimPlaybackSource(_currentTrack);
     _audio.play();
     _isPlaying = true;
   }

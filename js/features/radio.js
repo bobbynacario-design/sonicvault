@@ -39,7 +39,7 @@ function startRadio(id) {
   if (_currentTrack && _currentTrack.id === seed.id && _isPlaying) {
     // Already playing it: carry on, with the radio queued after it.
     setPlaybackQueue(ids, _radio.label);
-    updateNowPlaying();
+    queueUpdated();
     if (typeof updateExpandedPlayer === 'function') updateExpandedPlayer();
   } else {
     startPlayback(seed.id, ids, _radio.label);

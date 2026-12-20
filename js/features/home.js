@@ -22,6 +22,9 @@ function getNewestTracks(limit) {
 }
 
 function getContinueTrack() {
+  if (_isPlaying && _currentTrack && getVaultTrack(_currentTrack.id)) return _currentTrack;
+  var session = savedPlayback();
+  if (session) return getVaultTrack(session.id);
   var savedId = appSettings && appSettings.lastPlayedTrackId;
   return savedId ? getTrackById(savedId) : null;
 }
@@ -215,10 +218,11 @@ function renderLibraryHome() {
     +       '<div class="resume-meta">' + esc(continueTrack.genre || 'Other') + ' &middot; ' + esc(continueTrack.mood || 'Mood') + ' &middot; ' + fmtTime(continueTrack.duration || 0) + '</div>'
     +     '</div>'
     +     '<div class="resume-actions">'
-    +       '<button class="sec-action primary has-icon" onclick="playTrack(' + jsq(continueTrack.id) + ')">' + icon('play') + 'Play</button>'
+    +       resumeActions(continueTrack)
     +       '<button class="sec-action" onclick="switchView(\'upload\')">Import</button>'
     +     '</div>'
     +   '</div>'
+    +   (!_coverDemoActive ? '<div id="discovery">' + discoveryHTML() + '</div>' : '')
     +   buildMomentCards()
     +   '<div class="rail-grid">'
     // Played at least twice this week (js/features/listening.js).

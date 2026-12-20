@@ -192,6 +192,7 @@ function updateExpandedPlayer() {
   if (!title) return;
   updatePlayerModeUI();
   if (!_currentTrack) {
+    showQueueTools([]);
     title.textContent = 'Choose a track';
     document.getElementById('xp-cover').innerHTML = '';
     document.getElementById('xp-cover').removeAttribute('data-cover');
@@ -254,6 +255,7 @@ function updateExpandedPlayer() {
   updateLyricHighlight(true);
 
   var queueTracks = getOrderedQueueTracks();
+  showQueueTools(queueTracks);
   // Every row in a queue is queued, so labelling them all said nothing 59
   // times over. Only the two rows that carry information are labelled now.
   // Repeat-one is excluded deliberately: the 'ended' handler replays the
@@ -288,8 +290,10 @@ function updateExpandedPlayer() {
     var reorder = '<div class="queue-reorder">'
       + '<button title="Move up" onclick="event.stopPropagation();moveQueueTrack(' + jsq(track.id) + ', -1)"' + (index === 0 ? ' disabled' : '') + '>&#9650;</button>'
       + '<button title="Move down" onclick="event.stopPropagation();moveQueueTrack(' + jsq(track.id) + ', 1)"' + (index === queueTracks.length - 1 ? ' disabled' : '') + '>&#9660;</button>'
+      + (isActive ? '' : '<button title="Remove from queue" aria-label="' + attr('Remove ' + track.title + ' from queue') + '" onclick="event.stopPropagation();removeQueuedSong(' + jsq(track.id) + ')">&times;</button>')
       + '</div>';
-    return '<div class="queue-item' + (isActive ? ' active' : '') + '" role="button" tabindex="0"' + (isActive ? ' aria-current="true"' : '') + ' aria-label="' + attr('Play ' + (track.title || 'track') + ', queue position ' + (index + 1) + (state ? ', ' + state.toLowerCase() : '')) + '" onclick="playFromQueue(' + jsq(track.id) + ')"><div class="queue-num" aria-hidden="true">' + (index + 1) + '</div>' + buildCoverArt(track, 'xs', false) + '<div class="queue-copy"><div class="queue-title">' + esc(track.title) + '</div><div class="queue-sub">' + esc(track.genre || 'Other') + ' / ' + esc(track.mood || 'Mood') + ' / ' + fmtTime(track.duration || 0) + '</div></div><div class="queue-state' + (isNext ? ' is-next' : '') + '">' + (isActive ? eqBars() : '') + esc(state) + '</div>' + reorder + '</div>';
+    var drag = ' draggable="true" data-queue-id="' + attr(track.id) + '" ondragstart="beginQueueDrag(event)" ondragover="overQueueRow(event)" ondragleave="this.classList.remove(&quot;queue-target&quot;)" ondrop="finishQueueDrag(event)" ondragend="endQueueDrag()"';
+    return '<div' + drag + ' class="queue-item' + (isActive ? ' active' : '') + '" role="button" tabindex="0"' + (isActive ? ' aria-current="true"' : '') + ' aria-label="' + attr('Play ' + (track.title || 'track') + ', queue position ' + (index + 1) + (state ? ', ' + state.toLowerCase() : '')) + '" onclick="playFromQueue(' + jsq(track.id) + ')"><div class="queue-num" aria-hidden="true">' + (index + 1) + '</div>' + buildCoverArt(track, 'xs', false) + '<div class="queue-copy"><div class="queue-title">' + esc(track.title) + '</div><div class="queue-sub">' + esc(track.genre || 'Other') + ' / ' + esc(track.mood || 'Mood') + ' / ' + fmtTime(track.duration || 0) + '</div></div><div class="queue-state' + (isNext ? ' is-next' : '') + '">' + (isActive ? eqBars() : '') + esc(state) + '</div>' + reorder + '</div>';
   }).join('') + moreHTML : '<div class="empty-state" style="padding:1rem"><strong style="font-size:24px;margin-bottom:.3rem">No queue yet</strong>Play something to build the queue.</div>';
   observeQueueSentinel();
 
