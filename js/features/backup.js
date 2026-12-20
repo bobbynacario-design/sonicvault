@@ -5,7 +5,8 @@ function buildVaultBackup() {
     app: 'sonicvault',
     format: BACKUP_FORMAT,
     exported: new Date().toISOString(),
-    counts: { tracks: tracks.length, playlists: playlists.length, recycled: deletedTracks.length + deletedPlaylists.length },
+    counts: { tracks: tracks.length, playlists: playlists.length, projects: projectList().length, recycled: deletedTracks.length + deletedPlaylists.length },
+    projects: projectList(),
     tracks: tracks.concat(deletedTracks),
     playlists: playlists.concat(deletedPlaylists),
     // No AI worker token in a file that may be copied anywhere.
@@ -27,10 +28,10 @@ function downloadBlob(filename, mime, text) {
 }
 
 function exportVault() {
-  if (!tracks.length && !playlists.length && !deletedTracks.length && !deletedPlaylists.length) { showToast('Nothing in the vault to export yet'); return; }
+  if (!tracks.length && !playlists.length && !deletedTracks.length && !deletedPlaylists.length && !projectList().length) { showToast('Nothing in the vault to export yet'); return; }
   var text = JSON.stringify(buildVaultBackup(), null, 2);
   downloadBlob('sonicvault-' + backupStamp() + '.json', 'application/json', text);
-  showToast('Exported ' + tracks.length + ' tracks (' + formatFileSize(text.length) + ')');
+  showToast('Exported vault (' + formatFileSize(text.length) + ')');
 }
 
 function exportPlaylistM3U(id) {
@@ -50,6 +51,11 @@ function exportVaultM3U() {
 }
 
 function applyBackup(data) {
+  if (_coverDemoActive) { showToast('Exit the demo to restore a backup'); return; }
+  // Older backups predate projects. Preserve those already in the vault.
+  if (data.projects !== undefined) {
+    if (!validSongProjects(data.projects) || !commitProjects(data.projects)) return;
+  }
   applyVaultTracks(data.tracks);
   applyVaultPlaylists(data.playlists);
   // A backup carries no worker settings; the vault keeps the ones it has.
@@ -76,13 +82,15 @@ function restoreVault(files) {
     var data = null;
     try { data = JSON.parse(String(reader.result)); } catch (e) { data = null; }
     var problem = validateBackup(data);
+    if (data && data.projects !== undefined && !validSongProjects(data.projects)) problem = 'Invalid song projects in the backup';
     if (problem) { showToast(problem); return; }
     var when = data.exported ? String(data.exported).slice(0, 16).replace('T', ' ') : 'unknown date';
     var ok = confirm(
       'Restore this backup?\n\n'
       + 'Backup: ' + data.tracks.length + ' tracks, ' + data.playlists.length + ' playlists (' + when + ')\n'
       + 'This vault: ' + tracks.length + ' tracks, ' + playlists.length + ' playlists\n\n'
-      + 'The backup replaces everything here, on every signed-in device.'
+      + (data.projects ? 'Includes ' + data.projects.length + ' projects. ' : 'Existing projects will be kept. ')
+      + 'The backup replaces the included data on every signed-in device.'
     );
     if (ok) applyBackup(data);
   };
@@ -93,9 +101,9 @@ function renderBackupPanel() {
   var summary = document.getElementById('backup-summary');
   if (summary) {
     var recycled = deletedTracks.length + deletedPlaylists.length;
-    summary.textContent = (tracks.length || playlists.length || recycled)
+    summary.textContent = (tracks.length || playlists.length || recycled || projectList().length)
       ? tracks.length + (tracks.length === 1 ? ' track' : ' tracks') + ' and '
-        + playlists.length + (playlists.length === 1 ? ' playlist' : ' playlists') + (recycled ? ' plus ' + recycled + ' in the recycle bin' : '') + ' ready to export.'
+        + playlists.length + (playlists.length === 1 ? ' playlist' : ' playlists') + (projectList().length ? ', ' + projectList().length + ' projects' : '') + (recycled ? ' plus ' + recycled + ' in the recycle bin' : '') + ' ready to export.'
       : 'Nothing in the vault to export yet.';
   }
   var row = document.getElementById('backup-m3u-row');

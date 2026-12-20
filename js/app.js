@@ -219,15 +219,20 @@ async function fbLoadPublicRoute(kind, id) {
 async function fbLoadAll() {
   try {
     setSyncStatus('syncing', 'Syncing');
-    var keys = ['playlists', 'settings'];
+    var keys = ['playlists', 'settings', 'projects'];
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
       if (window.svHasPendingWrite && window.svHasPendingWrite(k)) continue;
       var snap = await getDoc(doc(db, USER_PATH, k));
-      if (!snap.exists()) continue;
+      // An edit may have been queued while the server read was in flight.
+      if (!snap.exists() || (window.svHasPendingWrite && window.svHasPendingWrite(k))) continue;
       var val = JSON.parse(snap.data().value);
       if (k === 'playlists') window.applyVaultPlaylists(Array.isArray(val) ? val : []);
       if (k === 'settings') window.appSettings = val || {};
+      if (k === 'projects') {
+        if (!window.validSongProjects(val)) continue;
+        window.songProjects = val;
+      }
       localStorage.setItem('sv_' + k, JSON.stringify(val));
     }
     // The vault's settings are known now (or this device's unsaved copy
@@ -273,7 +278,7 @@ function startPrivateSync() {
   // The tracks collection is subscribed from fbLoadAll(), after the one-time
   // migration has run -- subscribing first would deliver an empty snapshot
   // while the legacy document still held the whole library.
-  ['playlists', 'settings'].forEach(function(k) {
+  ['playlists', 'settings', 'projects'].forEach(function(k) {
     var unsub = onSnapshot(doc(db, USER_PATH, k), function(snap) {
       if (!snap.exists()) return;
       // A local write for this key is still unconfirmed. Applying the server
@@ -282,6 +287,10 @@ function startPrivateSync() {
       var val = JSON.parse(snap.data().value);
       if (k === 'playlists') window.applyVaultPlaylists(Array.isArray(val) ? val : []);
       if (k === 'settings') window.appSettings = val || {};
+      if (k === 'projects') {
+        if (!window.validSongProjects(val)) return;
+        window.songProjects = val;
+      }
       localStorage.setItem('sv_' + k, JSON.stringify(val));
       setSyncStatus('ok', 'Synced');
       if (window.refreshAll) window.refreshAll();

@@ -52,6 +52,7 @@ var _playlistsBeforeDemo = null;
 
 function startCoverDemo() {
   if (!_coverDemoActive) {
+    _demoProjects = [];
     _binBeforeDemo = [deletedTracks, deletedPlaylists];
     deletedTracks = [];
     deletedPlaylists = [];
@@ -78,6 +79,7 @@ function startCoverDemo() {
 // owner, the sign-in page comes back.
 function exitCoverDemo(quiet) {
   _coverDemoActive = false;
+  _demoProjects = [];
   if (_binBeforeDemo) {
     deletedTracks = _binBeforeDemo[0];
     deletedPlaylists = _binBeforeDemo[1];

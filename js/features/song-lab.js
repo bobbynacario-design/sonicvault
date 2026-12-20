@@ -342,6 +342,10 @@ function copySongLabField(id, field) {
 function useSongLabDraft(id) {
   var draft = getSongLabDraft(id);
   if (!draft) return;
+  fillLyriaDraft(draft);
+}
+
+function fillLyriaDraft(draft) {
   if (createField('title')) createField('title').value = draft.title;
   if (createField('style')) createField('style').value = draft.style;
   if (createField('lyrics')) createField('lyrics').value = draft.lyrics;
@@ -466,6 +470,7 @@ function songLabDraftHTML(draft, open) {
     +   songLabField(draft, 'style', 'Style of Music', '<div class="lab-field-text" data-lab-text="' + attr(draft.id) + ':style">' + esc(draft.style || '') + '</div>')
     +   songLabField(draft, 'lyrics', 'Lyrics' + (respelled ? ' · ' + respelled + ' respelled for Suno' : ''), '<div class="lab-field-text lab-lyrics" data-lab-text="' + attr(draft.id) + ':lyrics">' + esc(draft.lyrics) + '</div>')
     +   '<div class="lab-draft-actions">'
+    +     (!_coverDemoActive ? projectButton('Add to project', 'addToSongProject("lab",' + JSON.stringify(draft.id) + ')') : '')
     +     '<a class="sec-action primary" href="' + SUNO_CREATE_URL + '" target="_blank" rel="noopener">Open Suno</a>'
     +     '<button type="button" class="sec-action" onclick="copySongLabField(' + jsq(draft.id) + ', \'title\')">Copy title</button>'
     +     '<button type="button" class="sec-action" onclick="useSongLabDraft(' + jsq(draft.id) + ')">Use with Lyria</button>'

@@ -84,3 +84,30 @@ test('server errors never substitute the stale backup for the current vault', as
   v.getDocsFromServer = async () => { throw Error('unavailable'); };
   await assert.rejects(v.loadTracksFromServer(), /unavailable/);
 });
+
+test('an edit queued while the project read is in flight takes precedence over the old snapshot', async () => {
+  const v = server(0);
+  const cache = {};
+  let pending = false;
+  v.localStorage = { setItem: (k, val) => { cache[k] = val; } };
+  v.settleBoot = () => {};
+  v.validSongProjects = Array.isArray;
+  v.svHasPendingWrite = key => key === 'projects' && pending;
+  v.docs.set('owner/projects', { value: JSON.stringify([{title:'First'}]) });
+  v.getDoc = v.getDocFromServer;
+  await v.fbLoadAll();
+  assert.equal(v.songProjects[0].title,'First');
+  assert.equal(JSON.parse(cache.sv_projects)[0].title,'First');
+  v.getDoc = async key => {
+    const snapshot = await v.getDocFromServer(key);
+    if (key === 'owner/projects') {
+      pending = true;
+      v.songProjects = [{title:'New edit'}];
+      cache.sv_projects = JSON.stringify(v.songProjects);
+    }
+    return snapshot;
+  };
+  await v.fbLoadAll();
+  assert.equal(v.songProjects[0].title,'New edit');
+  assert.equal(JSON.parse(cache.sv_projects)[0].title,'New edit');
+});

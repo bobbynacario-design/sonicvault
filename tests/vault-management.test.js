@@ -7,7 +7,7 @@ const copy = value => JSON.parse(JSON.stringify(value));
 function vault() {
   const store = {};
   const v = vm.createContext({
-    console, navigator:{ onLine:false }, _coverDemoActive:false,
+    console, Blob, navigator:{ onLine:false }, _coverDemoActive:false,
     document:{ addEventListener() {}, getElementById:()=>null },
     localStorage:{ getItem:k=>store[k],setItem:(k,x)=>{store[k]=x;} },
     store, addEventListener() {}, hydrateTrackCache() {}, cacheTracks:list=>{v.cached=copy(list);},
@@ -17,8 +17,8 @@ function vault() {
   });
   v.window = v;
   const run = file => vm.runInContext(fs.readFileSync(path.join(__dirname,'../js',file+'.js'),'utf8'),v,{filename:file});
-  for (const data of ['util','tracks','metadata','backup-format','ai-config']) run('data/'+data);
-  for (const feature of ['vault','sync','library','playlists','manage','recycle','backup']) run('features/'+feature);
+  for (const data of ['util','tracks','metadata','backup-format','ai-config','projects']) run('data/'+data);
+  for (const feature of ['vault','sync','library','playlists','manage','recycle','projects','backup']) run('features/'+feature);
   v.renderTracks = v.renderPlaylists = v.renderSyncBanner = v.scheduleRetry = v.viewPlaylist = () => {};
   v.svApplyRemoteTracks([{id:'a',title:'First',genre:'Jazz',plays:4,created:'2024-01-01'},
     {id:'b',title:'Second',genre:'Folk',plays:0,created:'2024-01-02'}]);
@@ -223,4 +223,87 @@ test('smart playlists require a name and at least one predicate', () => {
   v.saveSmartPlaylist();
   assert.equal(v.playlists.length,1);
   assert.match(v.message,/one rule/);
+});
+
+test('project backups round-trip draft history and queue one private project list', () => {
+  const v = vault();
+  const p = v.newSongProject('p','Night','Original prompt',1);
+  v.projectDraft(p,{style:'Keys',lyrics:'A lyric'},2);
+  v.projectTakes(p,v.tracks,['a'],3);
+  v.projectMaster(p,v.getTrackById('a'),4);
+  assert.equal(v.commitProjects([p]),true);
+  assert.deepEqual(JSON.parse(v.store.sv_projects),copy([p]));
+  const data = copy(v.buildVaultBackup());
+  const fresh = vault();
+  fresh.applyBackup(data);
+  assert.deepEqual(copy(fresh.songProjects),copy([p]));
+  assert.deepEqual(copy(fresh._offlineQueue.projects),copy([p]));
+  assert.equal(fresh.songProjects[0].master,'a');
+  assert.equal(fresh.songProjects[0].drafts[0].lyrics,'A lyric');
+});
+
+test('older backups preserve current projects and invalid history cannot replace the vault', () => {
+  const v = vault();
+  const p = v.newSongProject('p','Night','',1);
+  v.commitProjects([p]);
+  const before = copy(v.buildVaultBackup());
+  v.applyBackup({...before,projects:[{}],tracks:[]});
+  assert.equal(v.tracks.length,2);
+  delete before.projects;
+  v.applyBackup(before);
+  assert.equal(v.songProjects[0].title,'Night');
+});
+
+test('demo project work is memory only and cannot overwrite owner projects', () => {
+  const v = vault();
+  const p = v.newSongProject('p','Demo','',1);
+  v._coverDemoActive = true;
+  assert.ok(v.commitProjects([p]));
+  assert.equal(v.projectList()[0].title,'Demo');
+  assert.equal(v.svHasPendingWrite('projects'),false);
+  assert.equal(v.store.sv_projects,undefined);
+  v._coverDemoActive = false;
+  assert.equal(v.projectList().length,0);
+});
+
+test('oversized project edits leave the previously saved state untouched', () => {
+  const v = vault();
+  const p = v.newSongProject('p','Working copy','',1);
+  v.commitProjects([p]);
+  v._projectId = p.id;
+  const before = v.store.sv_projects;
+  assert.equal(v.updateProject(next=>{next.idea='x'.repeat(960000);return true;}),false);
+  assert.equal(v.activeProject().idea,'');
+  assert.equal(v.store.sv_projects,before);
+  assert.match(v.message,/storage is full/);
+});
+
+test('a blocked release cannot be marked published even after every manual approval', () => {
+  const v = vault();
+  const p = v.newSongProject('p','Working copy','',1);
+  v.getTrackById('a').audioURL = 'https://example.org/file';
+  v.projectTakes(p,v.tracks,['a'],2);
+  v.projectMaster(p,v.getTrackById('a'),3);
+  for (const [key] of v.PROJECT_CHECKS) p.checks[key] = true;
+  v.commitProjects([p]);
+  v._projectId = p.id;
+  v.projectAudit = () => ({status:'blocked'});
+  v.toggleProjectPublication();
+  assert.equal(v.activeProject().published,0);
+  v.projectAudit = () => ({status:'ready'});
+  v.toggleProjectPublication();
+  assert.ok(v.activeProject().published);
+  assert.deepEqual(Object.keys(v._offlineQueue),['projects']);
+});
+
+test('a remote change during project editing prompts a refresh instead of overwriting', () => {
+  const v = vault();
+  const p = v.newSongProject('p','Current','',1);
+  v.commitProjects([p]);
+  v._projectId = p.id;
+  v._projectEditor = {mode:'edit',demo:false,version:JSON.stringify(p)};
+  v.songProjects = [{...p,title:'Remote'}];
+  v.submitProjectEditor({});
+  assert.equal(v.activeProject().title,'Remote');
+  assert.match(v.message,/changed/);
 });

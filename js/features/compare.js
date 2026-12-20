@@ -8,9 +8,9 @@
 
 var _compare = null;   // { takes: [{ track, audio, times, gain }], active, playing, frame }
 
-function openCompareTakes(id) {
+function openCompareTakes(id, selection, projectId) {
   var track = getVaultTrack(id);
-  var group = track && getVersionGroup(track);
+  var group = selection || (track && getVersionGroup(track));
   if (!group || group.length < 2) { showToast('This song has only one take.'); return; }
   closeCompareAudio();
   if (_isPlaying) togglePlayback();
@@ -28,7 +28,7 @@ function openCompareTakes(id) {
     return { track:take, audio:audio, gain:gains[i], times:null };
   });
   var start = Math.max(0, takes.findIndex(function(take) { return take.track.id === id; }));
-  _compare = { takes:takes, active:start, playing:false, frame:0, song:baseSongTitle(track.title) || track.title || 'Untitled' };
+  _compare = { projectId:projectId, takes:takes, active:start, playing:false, frame:0, song:baseSongTitle(track.title) || track.title || 'Untitled' };
   applyCompareVolumes();
   openModal('modal-compare');
   renderCompare();
@@ -107,7 +107,8 @@ function seekCompare(event) {
 
 function makeCompareMain(index) {
   if (!_compare || !_compare.takes[index]) return;
-  setMainVersion(_compare.takes[index].track.id);
+  if (_compare.projectId) chooseProjectMaster(_compare.takes[index].track.id, _compare.projectId);
+  else setMainVersion(_compare.takes[index].track.id);
   renderCompare();
 }
 
@@ -119,8 +120,9 @@ function renderComparePlay() {
 function renderCompare() {
   if (!_compare) return;
   var group = _compare.takes.map(function(take) { return take.track; });
-  var main = primaryVersion(group);
-  document.getElementById('compare-song').textContent = _compare.song;
+  var project = _compare.projectId && projectList().find(function(p) { return p.id === _compare.projectId; });
+  var main = project ? group.find(function(t) { return t.id === project.master; }) : primaryVersion(group);
+  document.getElementById('compare-song').textContent = project ? project.title : _compare.song;
   document.getElementById('compare-takes').innerHTML = _compare.takes.map(function(take, i) {
     var active = i === _compare.active;
     var check = sungCheckSummary(take.track);
@@ -128,11 +130,11 @@ function renderCompare() {
     return '<div class="compare-take' + (active ? ' active' : '') + '">'
       + '<button type="button" class="compare-pick" aria-pressed="' + active + '" onclick="switchCompareTake(' + i + ')">'
       +   buildCoverArt(take.track, 'xs', false)
-      +   '<span class="compare-name">' + esc(versionLabel(take.track, group)) + (active ? ' <span class="compare-now">' + (_compare.playing ? 'Playing' : 'Selected') + '</span>' : '') + '</span>'
+      +   '<span class="compare-name">' + esc(project ? (i + 1) + ' · ' + take.track.title : versionLabel(take.track, group)) + (active ? ' <span class="compare-now">' + (_compare.playing ? 'Playing' : 'Selected') + '</span>' : '') + '</span>'
       +   '<span class="compare-facts">' + fmtTime(take.audio.duration || take.track.duration || 0) + ' · ' + fmtCompactNumber(take.track.plays || 0) + (Number(take.track.plays) === 1 ? ' play' : ' plays') + '</span>'
       +   '<span class="compare-check">' + esc(check || (hasLyrics(take.track) ? 'Sung check not run yet' : 'Instrumental')) + '</span>'
       + '</button>'
-      + (isMain ? '<span class="version-main">Main</span>' : '<button type="button" class="sec-action compare-main" onclick="makeCompareMain(' + i + ')">Make main</button>')
+      + (project ? (isMain ? '<span class="version-main">Master</span>' : project.published ? '' : projectButton('Set master', 'makeCompareMain(' + i + ')')) : isMain ? '<span class="version-main">Main</span>' : '<button type="button" class="sec-action compare-main" onclick="makeCompareMain(' + i + ')">Make main</button>')
       + '</div>';
   }).join('');
   var measured = _compare.takes.filter(function(take) { return isMeasuredLoudness(take.track.lufs) && take.track.lufs > -60; }).length;

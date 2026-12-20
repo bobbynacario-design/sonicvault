@@ -562,6 +562,7 @@ function takeHTML(take) {
       actions = '<span class="create-take-stage" data-take-stage="' + attr(take.id) + '">' + esc(take.stage === 'Uploading' ? 'Uploading ' + Math.round(take.progress || 0) + '%' : take.stage + '…') + '</span>';
     } else if (take.status === 'saved') {
       actions = '<span class="create-take-saved">Saved</span>'
+        + projectButton('Add to project', 'addToSongProject("take",' + JSON.stringify(take.trackId) + ')')
         + '<button type="button" class="sec-action" onclick="playSavedTake(' + jsq(take.id) + ')">Play in vault</button>';
     }
   }
@@ -593,6 +594,7 @@ function renderTakes() {
 }
 
 function renderCreate() {
+  renderProjects();
   renderSongLab();
   hydrateCreateForm();
   renderTakes();

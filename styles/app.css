@@ -4360,3 +4360,22 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
 #bulk-items input{width:18px;height:18px;accent-color:var(--accent-dynamic)}
 #sv-toast.show button{pointer-events:auto;border:0;background:none;color:var(--accent-dynamic);font-weight:bold;cursor:pointer;padding:.5rem .7rem;margin-left:.5rem}
 @media(max-width:640px){.pl-actions,.section-action-row{flex-wrap:wrap}.manage-modal{padding:1rem}}
+
+/* Private creative workspace */
+.project-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:1.5rem;margin-block:1rem}
+.project-grid section,.project-bar>*{min-width:0}
+.project-grid section+section{border-left:1px solid var(--rim2);padding-left:1.5rem}
+.project-bar{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin:.7rem 0}
+.project-bar h3{font-size:16px;margin:0 auto 0 0}
+.project-bar select{flex:1 1 180px;max-width:420px}
+.project-stage{font:600 12px var(--mono);color:var(--accent-dynamic)}
+.project-draft{border-top:1px solid var(--rim2);padding:.75rem 0;overflow-wrap:anywhere}
+.project-draft summary{cursor:pointer;font-weight:600;font-size:14px}
+.project-words,#project-workspace p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:14px;margin:.6rem 0;color:var(--muted)}
+.project-words{max-height:18rem;overflow:auto}
+.project-check{display:flex;align-items:center;gap:.7rem;cursor:pointer;font-size:14px;margin:.9rem 0}
+.project-check input,#project-picks input{flex:none;width:18px;height:18px;accent-color:var(--accent-dynamic)}
+#project-editor-fields{display:grid;gap:.9rem}
+#project-picks [hidden]{display:none}
+#project-picks label{cursor:pointer}
+@media(max-width:850px){.project-grid{grid-template-columns:1fr;gap:.6rem}.project-grid section+section{border:0;border-top:1px solid var(--rim2);padding:1rem 0 0}}
