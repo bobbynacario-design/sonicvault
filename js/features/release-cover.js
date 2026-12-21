@@ -433,6 +433,7 @@ async function applyReleaseCoverToSong() {
     if (_releaseCover.id !== id || _releaseCover.image !== image || !getVaultTrack(id)) return;
     saveReleaseCoverMeta(id, { title:releaseCoverValue('title'), text:releaseCoverValue('text'), place:releaseCoverValue('place') });
     await useSongCoverBlob(id, blob);
+    if (typeof renderLibraryHealth === 'function') renderLibraryHealth();
     if (_releaseCover.id === id) _releaseCover.note = 'Song cover updated in the library and player on this device.';
     showToast('Song cover updated');
   } catch (e) {

@@ -4437,3 +4437,24 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
   .pub-row .sec-action,.pub-tools .sec-action{min-height:44px}
   .pub-row>.pub-tools{gap:6px}
 }
+
+/* Library health and backup progress */
+#library-health{margin-bottom:20px}
+#library-health[hidden],#vault-zip-cancel[hidden]{display:none}
+#library-health .section-head,#vault-backup-panel .section-head{flex-wrap:wrap;gap:12px}
+.maintenance-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.maintenance-tiles button{color:inherit;text-align:left;font:inherit;border:1px solid var(--rim2);cursor:pointer}
+.maintenance-tiles span{display:block}
+.maintenance-tiles button:hover,.maintenance-tiles button[aria-pressed=true]{background:var(--accent-dynamic-soft);border-color:var(--accent-dynamic)}
+.maintenance-results{max-height:360px;overflow:auto;padding:10px 0}
+.maintenance-line{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--rim);padding:12px 0;font-size:.9rem;line-height:1.55}
+.maintenance-line span,#vault-zip-status{min-width:0;overflow-wrap:anywhere}
+.maintenance-line small{color:var(--muted)}
+.maintenance-line button{flex-shrink:0}
+#vault-zip-status:not(:empty){margin-top:10px}
+@media(max-width:660px){
+  .maintenance-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .maintenance-line{flex-wrap:wrap;gap:6px}
+  #library-health button,#vault-backup-panel button{min-height:44px}
+  #vault-backup-panel .section-action-row{flex-wrap:wrap}
+}

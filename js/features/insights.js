@@ -22,6 +22,9 @@ function buildDistributionBars(counts, colorFn, total, onclickFn) {
 }
 
 function renderInsights() {
+  // Share the duplicate scan with Tidy up. Matching pairs is quadratic.
+  var pairs = !_coverDemoActive ? findDuplicates(tracks) : [];
+  renderLibraryHealth(pairs);
   var el = document.getElementById('insights-view');
   if (!el) return;
   if (!tracks.length) {
@@ -89,7 +92,7 @@ function renderInsights() {
     +   '<div class="section-card"><div class="section-inner"><div class="section-title">Hidden gems</div><div class="section-sub" style="margin-bottom:1rem">Your least-played records — the under-loved corners of the vault.</div><div class="rank-list">' + gemsHtml + '</div></div></div>'
     + '</div>'
     + '<div class="section-card"><div class="section-inner">'
-    +   '<div class="section-title">Library health</div>'
+    +   '<div class="section-title">Library coverage</div>'
     +   '<div class="health-grid">'
     +     '<div class="health-tile"><div class="health-val">' + aiPct + '%</div><div class="health-label">AI-tagged</div><div class="health-sub">' + withAI + ' of ' + tracks.length + ' have AI metadata</div></div>'
     +     '<div class="health-tile"><div class="health-val">' + lyricPct + '%</div><div class="health-label">Lyrics on file</div><div class="health-sub">' + withLyrics + ' of ' + tracks.length + ' have a lyric sheet</div></div>'
@@ -100,7 +103,7 @@ function renderInsights() {
     + '</div></div>'
     + '<div id="costs-card"></div>';
   renderWeekRecap();
-  renderTidy();
+  renderTidy(pairs);
   renderRelease();
   renderShareListens();
   renderCosts();

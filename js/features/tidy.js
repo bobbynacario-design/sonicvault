@@ -28,8 +28,8 @@ function tidyTakeFixes(duplicateIds) {
   }).filter(Boolean);
 }
 
-function tidyState() {
-  var duplicates = findDuplicates(tracks);
+function tidyState(pairs) {
+  var duplicates = pairs || findDuplicates(tracks);
   var dropping = {};
   duplicates.forEach(function(pair) { dropping[pair.drop.id] = true; });
   return {
@@ -181,7 +181,7 @@ function tidySection(name, title, lead, items, allButton) {
   if (!items.length) return '';
   var open = !!_tidy.open[name];
   var shown = open ? items : items.slice(0, TIDY_SHOWN);
-  return '<div class="week-block tidy-block">'
+  return '<div class="week-block tidy-block" id="tidy-' + attr(name) + '">'
     + '<div class="tidy-head"><div class="week-label">' + esc(title) + ' <span class="tidy-count">' + items.length + '</span></div>' + (allButton || '') + '</div>'
     + '<p class="week-lead">' + lead + '</p>'
     + '<div class="rank-list">' + shown.join('') + '</div>'
@@ -209,11 +209,11 @@ function tidyLyricsRow(track) {
   return tidyRow(track, esc([track.genre, track.mood].filter(Boolean).join(' / ') || 'No lyrics'), actions, extra);
 }
 
-function renderTidy() {
+function renderTidy(pairs) {
   var el = document.getElementById('tidy-card');
   if (!el) return;
   if (!tracks.length || _coverDemoActive) { el.innerHTML = ''; return; }
-  var state = tidyState();
+  var state = tidyState(pairs);
   var sections = [];
 
   sections.push(tidySection('duplicates', 'The same file twice',

@@ -127,6 +127,7 @@ function saveEditTrack() {
   closeModal('modal-edit-track');
   renderTracks();
   if (_currentTrack && _currentTrack.id === track.id) updateNowPlaying();
+  if (typeof _activeView !== 'undefined' && _activeView === 'insights') renderInsights();
   showToast('Track updated');
 }
 

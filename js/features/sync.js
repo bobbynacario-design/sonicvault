@@ -65,6 +65,7 @@ window.addEventListener('offline', function() {
 // Pending writes are the one state the transient pill cannot carry: it is
 // overwritten by the next operation, and the queue can outlive a reload.
 function renderSyncBanner() {
+  if (typeof renderMaintenanceStatus === 'function') renderMaintenanceStatus();
   var el = document.getElementById('sync-banner');
   if (!el) return;
   var count = getPendingWriteKeys().length;

@@ -23,13 +23,22 @@ function playlistZipName(track, index, mime) {
 
 async function playlistArchive(items, readAudio, signal) {
   if (!items.length || items.length >= 65535) throw new Error('Choose a non-empty playlist with fewer than 65,535 songs.');
-  var parts = [], directory = [], offset = 0, length = 0;
-  for (var i = 0; i < items.length; i++) {
-    if (signal) signal.throwIfAborted();
+  return storedArchive(items.length, async function(i) {
     var audio = await readAudio(items[i], i);
-    if (!audio.size) throw new Error('Empty audio for song ' + (i + 1));
-    var name = new TextEncoder().encode(playlistZipName(items[i], i, audio.type.split(';')[0]));
-    if (offset + length + audio.size + 98 + 2 * name.length >= 0xffffffff) throw new Error('ZIP exceeds 4 GB. Split this playlist into smaller parts.');
+    return { name:playlistZipName(items[i], i, audio.type.split(';')[0]), blob:audio };
+  },signal);
+}
+
+async function storedArchive(count, readEntry, signal) {
+  if (!count || count >= 65535) throw new Error('ZIP requires fewer than 65,535 files.');
+  var parts = [], directory = [], offset = 0, length = 0;
+  for (var i = 0; i < count; i++) {
+    if (signal) signal.throwIfAborted();
+    var entry = await readEntry(i);
+    var audio = entry.blob;
+    if (!audio.size) throw new Error('Empty file in archive');
+    var name = new TextEncoder().encode(entry.name);
+    if (offset + length + audio.size + 98 + 2 * name.length >= 0xffffffff) throw new Error('ZIP exceeds 4 GB.');
     var local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
@@ -52,8 +61,8 @@ async function playlistArchive(items, readAudio, signal) {
   if (signal) signal.throwIfAborted();
   var end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, items.length, true);
-  end.setUint16(10, items.length, true);
+  end.setUint16(8, count, true);
+  end.setUint16(10, count, true);
   end.setUint32(12, length, true);
   end.setUint32(16, offset, true);
   return new Blob(parts.concat(directory, end), { type:'application/zip' });

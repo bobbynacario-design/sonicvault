@@ -73,6 +73,7 @@ function costLineHTML(line) {
 }
 
 function renderCosts() {
+  if (typeof renderMaintenanceStatus === 'function') renderMaintenanceStatus();
   var el = document.getElementById('costs-card');
   if (!el) return;
   if (!_aiConfig || !_aiConfig.endpoint || _coverDemoActive) { el.innerHTML = ''; return; }

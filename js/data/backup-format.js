@@ -3,10 +3,7 @@
 // Pure: no DOM, no app state, nothing outside js/data.
 
 // ── Vault backup ───────────────────────────────────────────────────────
-// The whole vault is one Firestore document with a hard 1MiB ceiling, and a
-// write that fails leaves local and remote diverged. Until per-track
-// documents land, an exported copy is the only thing that survives a bad
-// write, so export/restore is deliberately plain: one JSON file, no service.
+// Restore uses the same JSON format for standalone files and audio ZIPs.
 var BACKUP_FORMAT = 1;
 
 function backupStamp() {
@@ -44,6 +41,15 @@ function validateBackup(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return 'That file is not a SonicVault backup';
   if (data.app && data.app !== 'sonicvault') return 'That backup came from a different app';
   if (!Array.isArray(data.tracks) || !Array.isArray(data.playlists)) return 'That backup is missing its tracks or playlists';
+  function invalidRows(rows) {
+    var ids = new Set();
+    return rows.some(function(row) {
+      if (!row || typeof row.id !== 'string' || !row.id.trim() || ids.has(row.id)) return true;
+      ids.add(row.id);
+      return false;
+    });
+  }
+  if (invalidRows(data.tracks) || invalidRows(data.playlists)) return 'Invalid or duplicate song or playlist IDs in the backup';
   if (Number(data.format) > BACKUP_FORMAT) return 'That backup was written by a newer version of SonicVault';
   return '';
 }

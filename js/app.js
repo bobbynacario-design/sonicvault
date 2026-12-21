@@ -425,6 +425,7 @@ onAuthStateChanged(auth, function(user) {
   // of silently signing the phantom session out.
   var ownerCandidate = !!(user && user.email);
   window.fbOwnerUser = ownerCandidate ? { email:user.email, uid:user.uid || '' } : null;
+  if (window.resetMaintenance) window.resetMaintenance();
   if (window.resetPublishing) window.resetPublishing();
   window.selectPlaybackOwner(ownerCandidate ? user.uid : '');
   if (ownerCandidate) {

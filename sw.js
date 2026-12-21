@@ -46,6 +46,7 @@ var SHELL_ASSETS = [
   './js/data/lrc.js',
   './js/data/translations.js',
   './js/data/moments.js',
+  './js/data/maintenance.js',
   './js/data/playlist-zip.js',
   './js/data/stems.js',
   './js/data/takes.js',
@@ -111,6 +112,7 @@ var SHELL_ASSETS = [
   './js/features/projects.js',
   './js/features/song-lab.js',
   './js/features/ask.js',
+  './js/features/maintenance.js',
   './js/features/backup.js',
   './js/features/sign-in.js',
   './js/features/keyboard.js',
@@ -322,6 +324,9 @@ self.addEventListener('fetch', function(event) {
   var request = event.request;
   if (request.method !== 'GET') return;
   var url = new URL(request.url);
+
+  // Health probes must reach the host even if a local copy still plays.
+  if (request.cache === 'no-store' && request.headers.has('Range')) return;
 
   // Artwork probes read the first few KB of a song for its embedded cover.
   // Through audioStrategy they would fetch and cache the whole file, and
