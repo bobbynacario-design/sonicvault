@@ -1,5 +1,5 @@
-// Which page is showing: the private app views, or a public /track/:id or
-// /playlist/:id share page, and the history entries that move between them.
+// Which page is showing: the private app views, or a public track, playlist
+// or artist page, and the history entries that move between them.
 
 var _activeView = 'library';
 var _routeState = { mode:'app', id:'', prefix:'', path:'/' };
@@ -28,6 +28,7 @@ function getPublicTrackPool() {
     seen[track.id] = 1;
     pool.push(track);
   }
+  if (_publicRoutePayload.kind === 'artist') return _publicRoutePayload.tracks || [];
   if (_publicRoutePayload.kind === 'track') add(_publicRoutePayload);
   (_publicRoutePayload.related || []).forEach(add);
   getPublicPlaylistList().forEach(function(pl) {
@@ -63,12 +64,8 @@ function applyRedirectedShareRoute() {
 function parseRouteState(path) {
   var normalized = normalizeRoutePath(path || window.location.pathname);
   var parts = normalized.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
-  var routeIndex = parts.indexOf('track');
-  var mode = 'track';
-  if (routeIndex === -1) {
-    routeIndex = parts.indexOf('playlist');
-    mode = 'playlist';
-  }
+  var routeIndex = parts.findIndex(function(part) { return part === 'track' || part === 'playlist' || part === 'artist'; });
+  var mode = parts[routeIndex];
   if (routeIndex !== -1 && parts[routeIndex + 1]) {
     return {
       mode: mode,
@@ -100,7 +97,7 @@ var SHARE_PREVIEW_ORIGIN = 'https://sonicvault-ai.bobbynacario.workers.dev';
 
 function buildShareURL(kind, id) {
   var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
-  if (SHARE_PREVIEW_ORIGIN && !local) return SHARE_PREVIEW_ORIGIN + '/s/' + kind + '/' + encodeURIComponent(id);
+  if (kind !== 'artist' && SHARE_PREVIEW_ORIGIN && !local) return SHARE_PREVIEW_ORIGIN + '/s/' + kind + '/' + encodeURIComponent(id);
   return window.location.origin + (getAppBasePath() || '') + '/' + kind + '/' + encodeURIComponent(id);
 }
 
@@ -215,7 +212,12 @@ function ensurePublicRouteData() {
 function renderRouteAwareView(skipScroll) {
   var publicPage = document.getElementById('public-page');
   _routeState = parseRouteState(window.location.pathname);
-  if (_routeState.mode === 'track') {
+  if (_routeState.mode === 'artist') {
+    ensurePublicRouteData();
+    syncNavState(_activeView, true);
+    setActivePage('page-public');
+    renderPublicArtistPage(_publicRoutePayload && _publicRoutePayload.kind === 'artist' && _publicRoutePayload.id === _routeState.id ? _publicRoutePayload : null);
+  } else if (_routeState.mode === 'track') {
     ensurePublicRouteData();
     syncNavState(_activeView, true);
     setActivePage('page-public');

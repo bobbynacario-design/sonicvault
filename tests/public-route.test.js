@@ -87,3 +87,28 @@ test("a share that exists is drawn from its payload and not fetched again", asyn
   assert.equal(g.renders.at(-1).item, share);
   assert.equal(g.renders.at(-1).loading, false);
 });
+
+test("artist URLs use the app prefix, preserve route-like IDs and play only resolved singles", async () => {
+  const artist = {kind:"artist",id:"track",tracks:[{id:"a"}],playlists:[{tracks:[{id:"other"}]}]};
+  const g = loadRoutes("/sonicvault/artist/track", () => later(artist));
+  g.renderPublicArtistPage = g.renderPublicTrackPage;
+  g.renderRouteAwareView(true);
+  await settle();
+  assert.deepEqual(g.lookups, ["artist:track"]);
+  assert.equal(g.renders.at(-1).item, artist);
+  assert.equal(g.getPublicTrackPool(), artist.tracks);
+  assert.equal(g.buildShareURL("artist","track"), "https://example.test/sonicvault/artist/track");
+  assert.match(g.buildShareURL("track","artist"), /workers\.dev\/s\/track\/artist$/);
+  assert.equal(g.parseRouteState("/sonicvault/track/artist").mode,"track");
+  assert.equal(g.parseRouteState("/sonicvault/playlist/artist").mode,"playlist");
+});
+
+test("missing artist pages do not fall back to a private object or loop", async () => {
+  const g = loadRoutes("/sonicvault/artist/missing", () => later(null));
+  g.renderPublicArtistPage = g.renderPublicTrackPage;
+  g.getPlaylistById = () => assert.fail("private fallback");
+  g.renderRouteAwareView(true);
+  await settle();
+  assert.deepEqual(g.lookups, ["artist:missing"]);
+  assert.deepEqual(g.renders.at(-1), { item:null, loading:false });
+});

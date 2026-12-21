@@ -11,8 +11,7 @@ function normalizeRoutePath(path) {
 
 function getRoutePrefixFromPath(path) {
   var parts = normalizeRoutePath(path).replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
-  var routeIndex = parts.indexOf('track');
-  if (routeIndex === -1) routeIndex = parts.indexOf('playlist');
+  var routeIndex = parts.findIndex(function(part) { return part === 'track' || part === 'playlist' || part === 'artist'; });
   if (routeIndex !== -1) return routeIndex ? '/' + parts.slice(0, routeIndex).join('/') : '';
   return parts.length ? '/' + parts.join('/') : '';
 }

@@ -10,7 +10,7 @@
     if (localStorage.getItem('sv_theme') === 'light') document.body.classList.add('light');
   } catch (e) {}
   var route = new URLSearchParams(location.search).get('sv-route') || location.pathname;
-  var share = /(^|\/)(track|playlist)\/[^\/]+/.test(route);
+  var share = /(^|\/)(track|playlist|artist)\/[^\/]+/.test(route);
   var owner = false;
   try { owner = localStorage.getItem('sv_owner_hint') === '1'; } catch (e) {}
   if (!share && !owner) {

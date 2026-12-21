@@ -93,6 +93,7 @@ function lineAtMoment(track, seconds) {
 }
 
 function renderShareListens() {
+  if (typeof renderPublishingAudience === 'function') renderPublishingAudience();
   var el = document.getElementById('share-listens');
   if (!el) return;
   var shared = tracks.filter(function(track) { return track && track.shared; });

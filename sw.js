@@ -34,6 +34,7 @@ var SHELL_ASSETS = [
   './js/data/lyric-sync.js',
   './js/data/metadata.js',
   './js/data/waveform.js',
+  './js/data/publishing.js',
   './js/data/routes.js',
   './js/data/backup-format.js',
   './js/data/create.js',
@@ -100,6 +101,7 @@ var SHELL_ASSETS = [
   './js/features/costs.js',
   './js/features/playlists.js',
   './js/features/offline.js',
+  './js/features/publishing.js',
   './js/features/share.js',
   './js/features/edit-track.js',
   './js/features/ai-metadata.js',
@@ -236,12 +238,11 @@ function cdnStrategy(request) {
   });
 }
 
-// The redirect 404.html performs for /track/:id and /playlist/:id: back to
+// The redirect 404.html performs for track, playlist and artist links: back to
 // the app base, carrying the route in ?sv-route.
 function shareRouteRedirect(url) {
   var parts = url.pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
-  var routeIndex = parts.indexOf('track');
-  if (routeIndex === -1) routeIndex = parts.indexOf('playlist');
+  var routeIndex = parts.findIndex(function(part) { return part === 'track' || part === 'playlist' || part === 'artist'; });
   if (routeIndex === -1) return null;
   var prefix = routeIndex > 0 ? '/' + parts.slice(0, routeIndex).join('/') : '';
   var route = '/' + parts.slice(routeIndex).join('/');
@@ -249,7 +250,7 @@ function shareRouteRedirect(url) {
 }
 
 // Network-first for navigations so deploys land immediately; cached shell
-// only when the network is unreachable. /track/:id and /playlist/:id 404
+// only when the network is unreachable. track, playlist and artist links 404
 // responses are passed through online (GitHub Pages 404.html handles the
 // redirect). Offline they get the same redirect from here: serving the shell
 // at the deep URL would resolve its relative js/ and styles/ paths under

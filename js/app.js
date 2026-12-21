@@ -53,12 +53,8 @@ function getInitialRouteState() {
   var redirected = search.get('sv-route');
   var rawPath = redirected || window.location.pathname || '/';
   var parts = String(rawPath).replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
-  var routeIndex = parts.indexOf('track');
-  var kind = 'track';
-  if (routeIndex === -1) {
-    routeIndex = parts.indexOf('playlist');
-    kind = 'playlist';
-  }
+  var routeIndex = parts.findIndex(function(part) { return part === 'track' || part === 'playlist' || part === 'artist'; });
+  var kind = parts[routeIndex];
   if (routeIndex !== -1 && parts[routeIndex + 1]) {
     return { mode:kind, id:decodeURIComponent(parts[routeIndex + 1]) };
   }
@@ -66,7 +62,7 @@ function getInitialRouteState() {
 }
 
 function getPublicPath(kind) {
-  return kind === 'playlist' ? PUBLIC_PLAYLISTS_PATH : PUBLIC_TRACKS_PATH;
+  return kind === 'playlist' || kind === 'artist' ? PUBLIC_PLAYLISTS_PATH : PUBLIC_TRACKS_PATH;
 }
 
 function setSyncStatus(status, msg) {
@@ -201,7 +197,7 @@ async function fbPublishShare(kind, id, data) {
 async function fbUnpublishShare(kind, id) {
   try {
     setSyncStatus('syncing', 'Revoking');
-    await deleteDoc(doc(db, getPublicPath(kind), id));
+    await deleteDoc(shareRef(kind,id));
     setSyncStatus('ok', 'Share revoked');
     return true;
   } catch (e) {
@@ -211,9 +207,54 @@ async function fbUnpublishShare(kind, id) {
   }
 }
 
-async function fbLoadPublicRoute(kind, id) {
-  var snap = await getDoc(doc(db, getPublicPath(kind), id));
-  return snap.exists() ? snap.data() : null;
+// An artist collection uses the existing public playlist permissions (single
+// public get, owner-only list/write). Its distinct kind and reserved document
+// prefix keep it separate from a playable playlist.
+function shareRef(kind, id) {
+  return doc(db, getPublicPath(kind), kind === 'artist' ? 'artist-' + id : id);
+}
+
+async function fbListShares() {
+  var lists = await Promise.all([PUBLIC_TRACKS_PATH, PUBLIC_PLAYLISTS_PATH].map(function(path) {
+    return getDocsFromServer(collection(db,path));
+  }));
+  var rows = [];
+  lists.forEach(function(list, index) {
+    list.forEach(function(snap) {
+      var data = snap.data();
+      if (index && data.kind === 'artist' && snap.id === 'artist-' + data.id) {
+        rows.push({ kind:'artist', id:data.id, title:data.name, profile:data, updated:data.updated });
+      } else {
+        rows.push({ kind:index ? 'playlist' : 'track', id:snap.id,
+          title:(index ? data.name : data.title) || snap.id, updated:data.updated });
+      }
+    });
+  });
+  return rows.sort(function(a,b) { return (b.updated || 0) - (a.updated || 0); });
+}
+
+async function fbSaveArtist(profile, previous) {
+  var ref = shareRef('artist',profile.id);
+  return runTransaction(db, async function(tx) {
+    var snap = await tx.get(ref);
+    if (snap.exists() ? !previous || snap.data().kind !== 'artist' || snap.data().updated !== previous : !!previous) {
+      throw Error('This address is taken or the page changed. Refresh public links and try again.');
+    }
+    var updated = Math.max(Date.now(), (previous || 0) + 1);
+    tx.set(ref, Object.assign({},profile,{updated:updated}));
+    return updated;
+  });
+}
+
+async function fbLoadPublicRoute(kind, id, live) {
+  if (kind === 'artist' && window.artistHandle(id) !== id) return null;
+  var snap = await (live || kind === 'artist' ? getDocFromServer : getDoc)(shareRef(kind,id));
+  if (!snap.exists()) return null;
+  var data = snap.data();
+  if (data.kind && data.kind !== kind) return null;
+  if ((live || kind === 'artist') && data.id !== id) return null;
+  if (kind === 'artist') return window.resolveArtist(data, function(type,key) { return fbLoadPublicRoute(type,key,true); });
+  return data;
 }
 
 async function fbLoadAll() {
@@ -359,6 +400,8 @@ window.fbDeleteTrack = fbDeleteTrack;
 window.fbLoadAll = fbLoadAll;
 window.fbPublishShare = fbPublishShare;
 window.fbUnpublishShare = fbUnpublishShare;
+window.fbListShares = fbListShares;
+window.fbSaveArtist = fbSaveArtist;
 window.fbLoadPublicRoute = fbLoadPublicRoute;
 // An offline device reconnecting must not replace a more recent listen.
 window.fbSavePlayback = function(mark, uid) {
@@ -382,6 +425,7 @@ onAuthStateChanged(auth, function(user) {
   // of silently signing the phantom session out.
   var ownerCandidate = !!(user && user.email);
   window.fbOwnerUser = ownerCandidate ? { email:user.email, uid:user.uid || '' } : null;
+  if (window.resetPublishing) window.resetPublishing();
   window.selectPlaybackOwner(ownerCandidate ? user.uid : '');
   if (ownerCandidate) {
     startPrivateSync();
@@ -407,6 +451,10 @@ if (initialRoute.mode === 'app') {
   // is known — subscribing before the token is ready just gets a
   // permission-denied that kills the listeners.
   setSyncStatus('syncing', 'Connecting');
+} else if (initialRoute.mode === 'artist') {
+  // The route renderer owns the in-flight flag. Authentication also
+  // refreshes the view, so a separate boot read would fetch every song twice.
+  window.renderRouteAwareView(true);
 } else {
   setSyncStatus('syncing', 'Loading share');
   fbLoadPublicRoute(initialRoute.mode, initialRoute.id).then(function(payload) {

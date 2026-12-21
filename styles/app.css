@@ -4406,3 +4406,34 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
   .queue-state:empty{display:none}
   .queue-item .queue-state{grid-column:1/-1}
 }
+
+/* Publishing and artist pages */
+#publishing{margin-bottom:20px}
+#publishing-panel[hidden],#publishing-panel [hidden]{display:none}
+#publishing-panel{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+#publishing-audience:not(:empty){padding-top:16px;border-top:1px solid var(--rim2)}
+.pub-tools,.pub-row,.artist-song,.pub-choice{display:flex;align-items:center;gap:10px}
+.pub-tools,.pub-row{flex-wrap:wrap;margin:10px 0}
+.pub-tools>strong{margin-right:auto;font-size:1.1rem}
+.pub-row{justify-content:space-between;border-bottom:1px solid var(--rim2);padding:10px 0;margin:0;overflow-wrap:anywhere}
+.pub-row>.pub-tools{margin:0}
+.pub-row .sec-action,.pub-tools .sec-action{min-height:40px;display:inline-flex;align-items:center;text-decoration:none}
+.pub-tools .form-input{flex:1 1 160px;min-width:0}
+.pub-scroll{max-height:360px;overflow:auto}
+.pub-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:10px;margin:1rem 0;color:var(--muted)}
+.pub-stats>div{padding:14px;background:var(--accent-dynamic-soft);border-radius:14px}
+.pub-stats strong{display:block;font-size:1.6rem;color:var(--text)}
+#artist-form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+#artist-form fieldset{min-width:0;border:1px solid var(--rim2);border-radius:14px;padding:12px}
+#artist-form .form-input{display:block;margin-top:6px;width:100%}
+.pub-choice{min-height:44px;cursor:pointer;overflow-wrap:anywhere}
+.pub-choice input{width:18px;height:18px;flex-shrink:0}
+.artist-page .public-sub{white-space:pre-wrap}
+.artist-page .public-info,.artist-song{overflow-wrap:anywhere;min-width:0}
+.artist-song{background:transparent;font:inherit;color:inherit;text-align:left;border:0;cursor:pointer;min-height:44px}
+.artist-initial{display:grid;place-items:center;background:linear-gradient(135deg,var(--hero-a),var(--hero-b));aspect-ratio:1;border-radius:20%;font-size:5rem;color:white}
+@media(max-width:650px){
+  #publishing .section-head{flex-wrap:wrap;gap:10px}
+  .pub-row .sec-action,.pub-tools .sec-action{min-height:44px}
+  .pub-row>.pub-tools{gap:6px}
+}

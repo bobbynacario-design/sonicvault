@@ -57,3 +57,9 @@ test("the saved theme is applied before anything paints", () => {
 test("blocked storage still shows the sign-in page rather than failing", () => {
   assert.deepEqual(firstPaint({ storageThrows: true }), { shown: true, locked: true, light: false });
 });
+
+test("artist routes skip the private gate on direct and redirected visits", () => {
+  assert.equal(firstPaint({pathname:"/sonicvault/artist/band"}).shown,false);
+  assert.equal(firstPaint({search:"?sv-route=%2Fartist%2Fband"}).shown,false);
+  assert.equal(firstPaint({pathname:"/sonicvault/artist/"}).shown,true);
+});
