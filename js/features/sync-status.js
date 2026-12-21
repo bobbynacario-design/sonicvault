@@ -41,6 +41,7 @@ function renderSyncPill(counts) {
 }
 
 function renderSyncStatus() {
+  if (typeof refreshRestoreActions === 'function') refreshRestoreActions();
   var owner = syncPrivateView();
   var counts = syncCounts();
   renderSyncPill(counts);

@@ -61,6 +61,7 @@ function closeModal(id) {
     overlay.classList.remove('open');
   }
   // A clip being recorded stops when its dialog closes, however it closes.
+  if (id === 'modal-restore') releaseRestorePreview();
   if (id === 'modal-story') onStoryClipClosed();
   if (id === 'modal-karaoke') onKaraokeClosed();
   if (id === 'modal-compare') onCompareClosed();

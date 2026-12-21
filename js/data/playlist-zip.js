@@ -5,8 +5,8 @@ var zipCrcTable = Array.from({ length:256 }, function(_, n) {
   return n;
 });
 
-function playlistCRC(bytes) {
-  var crc = -1;
+function playlistCRC(bytes, previous) {
+  var crc = (previous || 0) ^ -1;
   for (var i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ zipCrcTable[(crc ^ bytes[i]) & 255];
   return (crc ^ -1) >>> 0;
 }

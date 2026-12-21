@@ -45,10 +45,12 @@ test('Cloudinary estimate counts distinct sources including the bin and flags un
 
 function browser() {
   const nodes={};
+  for (const key of ['file','report','status','confirm','export']) nodes['restore-'+key]={innerHTML:'',textContent:''};
   const store=new Map();
   const v={window:null,document:{getElementById:id=>nodes[id]},nodes,
     localStorage:{setItem:(k,x)=>store.set(k,x),getItem:k=>store.get(k)},store,
     tracks:[{...song}],playlists:[],deletedTracks:[],deletedPlaylists:[],projectList:()=>[{id:'project'}],
+    Blob,backupPreview,sameBackupValue,openModal:id=>{v.open=id;},closeModal:()=>{v.open=null;},
     BACKUP_FORMAT,validateBackup,readVaultZipMetadata,validSongProjects:()=>true,stripVaultSecrets,appSettings:{artistName:'Example',aiWorker:{token:'SECRET'}},
     vaultAudioArchive,vaultAudioFiles,healthReport,cloudAudioUsage,trackHasArt:()=>true,
     _routeState:{mode:'app'},_coverDemoActive:false,fbOwnerUser:{uid:'owner'},navigator:{onLine:true},
@@ -57,7 +59,7 @@ function browser() {
     setTimeout,clearTimeout,downloads:[],messages:[],showToast:msg=>v.messages.push(msg)};
   v.window=v;
   vm.createContext(v);
-  for(const file of ['backup','maintenance']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/features',file+'.js'),'utf8'),v);
+  for(const file of ['backup','maintenance','restore-preview']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/features',file+'.js'),'utf8'),v);
   v.downloadBlob=(...args)=>v.downloads.push(args);
   return v;
 }
@@ -250,11 +252,17 @@ test('ZIP and JSON restore require confirmation and warn about original links, i
   v.applyBackup=data=>applied.push(data);
   const zip=await vaultAudioArchive(snapshot,async()=>new Blob(['audio']));
   await v.restoreVault([zip]);
+  assert.equal(prompt,'');
+  assert.equal(v.open,'modal-restore');
+  assert.match(v.nodes['restore-report'].innerHTML,/audio file verified/);
+  v.confirmRestorePreview();
   assert.match(prompt,/original audio links/);
   assert.equal(applied.length,0);
   v.confirm=()=>true;
   await v.restoreVault([zip]);
+  v.confirmRestorePreview();
   await v.restoreVault([new Blob([JSON.stringify(snapshot)])]);
+  v.confirmRestorePreview();
   assert.equal(applied.length,2);
   assert.equal(applied[0].tracks[0].id,'a');
   assert.equal(applied[1].tracks[0].id,'a');
@@ -310,4 +318,167 @@ test('ZIP export waits for the initial vault sync',async()=>{
   await v.exportAudioBackup();
   assert.equal(v.downloads.length,0);
   assert.match(v.messages.at(-1),/loading/);
+});
+
+test('full ZIP verification checks recordings in chunks, shared URLs and instrumentals',async()=>{
+  const snapshot={app:'sonicvault',tracks:[song,{...song,id:'other',deletedAt:42,instrumentalURL:url+'?inst'}],playlists:[]};
+  const large=new Blob([new Uint8Array(1024*1024+51), 'tail']);
+  const zip=await vaultAudioArchive(snapshot,async()=>large);
+  const steps=[];
+  const original=Blob.prototype.arrayBuffer;
+  const sizes=[];
+  try {
+    Blob.prototype.arrayBuffer=function(){sizes.push(this.size);return original.call(this);};
+    assert.deepEqual(await readVaultZipMetadata(zip,{verifyAudio:true,progress:(i,total)=>steps.push([i,total])}),snapshot);
+  } finally { Blob.prototype.arrayBuffer=original; }
+  assert.ok(sizes.every(n=>n<=1024*1024));
+  assert.deepEqual(steps,[[1,2],[2,2]]);
+  const corrupt=new Uint8Array(await zip.arrayBuffer());
+  corrupt[1024*1024+30]^=1;
+  assert.deepEqual(await readVaultZipMetadata(new Blob([corrupt])),snapshot);
+  await assert.rejects(readVaultZipMetadata(new Blob([corrupt]),{verifyAudio:true}),/Damaged audio/);
+  const controller=new AbortController();
+  await assert.rejects(readVaultZipMetadata(zip,{verifyAudio:true,signal:controller.signal,progress:()=>controller.abort()}),{name:'AbortError'});
+});
+
+test('ZIP verification rejects a mismatched index, unsafe path, and forged central directory',async()=>{
+  const snapshot={app:'sonicvault',tracks:[song],playlists:[]};
+  async function archive(path,patch) {
+    const index=[{path,bytes:5,uses:[{id:song.id,role:'recording'}],...patch}];
+    const entries=[['vault.json',JSON.stringify(snapshot)],[path,'music'],['audio-index.json',JSON.stringify(index)]];
+    return storedArchive(3,async i=>({name:entries[i][0],blob:new Blob([entries[i][1]])}));
+  }
+  const valid=await archive('audio/song.wav',{});
+  assert.deepEqual(await readVaultZipMetadata(valid,{verifyAudio:true}),snapshot);
+  for(const bad of [await archive('audio/../song.wav',{}),await archive('audio/song.wav',{bytes:6}),
+    await archive('audio/song.wav',{uses:[{id:'different',role:'recording'}]})]){
+    await assert.rejects(readVaultZipMetadata(bad,{verifyAudio:true}));
+  }
+  const bytes=new Uint8Array(await valid.arrayBuffer());
+  const start=new DataView(bytes.buffer).getUint32(bytes.length-6,true);
+  bytes[start+56+42]^=1;
+  await assert.rejects(readVaultZipMetadata(new Blob([bytes]),{verifyAudio:true}));
+});
+
+test('preview is read-only, escapes names, hides secrets, explains legacy backups, and clears on cancel',async()=>{
+  const v=browser();
+  v.tracks[0].title='<old>';
+  const snapshot={tracks:[{id:'other',title:'<new>'}],playlists:[{id:'x',name:'<list>',trackIds:['gone']}],counts:{tracks:5}};
+  const before=JSON.stringify(v.buildVaultBackup().tracks);
+  v.confirm=()=>assert.fail('selecting a file must not request replacement');
+  v.applyBackup=()=>assert.fail('selecting a file must not apply');
+  await v.restoreVault([new Blob([JSON.stringify(snapshot)])]);
+  const html=v.nodes['restore-report'].innerHTML;
+  assert.match(html,/&lt;new&gt;/);
+  assert.match(html,/&lt;old&gt;/);
+  assert.match(html,/&lt;list&gt;/);
+  assert.doesNotMatch(html,/SECRET|<new>|<old>|<list>/);
+  assert.match(html,/summary counts differ/);
+  assert.match(html,/no recording source/);
+  assert.match(html,/Missing references/);
+  assert.match(html,/Existing projects will be kept/);
+  assert.match(html,/Current settings will be kept/);
+  assert.match(html,/without going to the recycle bin/);
+  assert.equal(JSON.stringify(v.tracks),before);
+  assert.equal(v.store.size,0);
+  assert.equal(v.downloads.length,0);
+  v.exportVault();
+  assert.equal(v.downloads.length,1);
+  assert.equal(JSON.parse(v.downloads[0][2]).tracks[0].title,'<old>');
+  v.cancelRestorePreview();
+  assert.equal(v._restorePreview,null);
+  assert.equal(v.nodes['restore-report'].innerHTML,'');
+  assert.equal(v.open,null);
+});
+
+test('cloud loading, queue and device storage problems allow preview and prevent replacement',async()=>{
+  const v=browser();
+  let applied=0,confirmed=0;
+  v.applyBackup=()=>applied++;
+  v.confirm=()=>{confirmed++;return true;};
+  await v.restoreVault([new Blob([JSON.stringify(v.buildVaultBackup())])]);
+  for(const [key,value] of [['svBootPending',true],['_trackCacheReady',false],['_tracksFromServer',false],
+    ['getPendingWriteKeys',()=>['projects']],['syncStorageProblem',()=>true]]){
+    const original=v[key];
+    v[key]=value;
+    v.refreshRestoreActions();
+    assert.equal(v.nodes['restore-confirm'].disabled,true);
+    v.confirmRestorePreview();
+    assert.equal(confirmed,0);
+    assert.equal(applied,0);
+    v[key]=original;
+  }
+  v.refreshRestoreActions();
+  assert.equal(v.nodes['restore-confirm'].disabled,false);
+  v.confirmRestorePreview();
+  v.confirmRestorePreview();
+  assert.equal(confirmed,1);
+  assert.equal(applied,1);
+});
+
+test('a later edit refreshes the comparison and requires a new decision',async()=>{
+  const v=browser();
+  let prompts=0,applied=0;
+  v.confirm=()=>{prompts++;return true;};
+  v.applyBackup=()=>applied++;
+  await v.restoreVault([new Blob([JSON.stringify(v.buildVaultBackup())])]);
+  v.tracks.push(other);
+  v.confirmRestorePreview();
+  assert.equal(prompts,0);
+  assert.match(v.nodes['restore-status'].textContent,/vault changed/);
+  assert.match(v.nodes['restore-report'].innerHTML,/Second/);
+  assert.equal(applied,0);
+  v.confirmRestorePreview();
+  assert.equal(applied,1);
+});
+
+test('stale file reads and dismissed previews cannot repopulate private content',async()=>{
+  const v=browser();
+  let finish;
+  const first=v.restoreVault([{name:'first',text:()=>new Promise(resolve=>{finish=resolve;})}]);
+  const snapshot=JSON.stringify(v.buildVaultBackup());
+  await v.restoreVault([{name:'new',text:async()=>snapshot}]);
+  finish('invalid');
+  await first;
+  assert.equal(v.nodes['restore-file'].textContent,'new');
+  assert.equal(v.messages.length,0);
+  const pending=v.restoreVault([{name:'cancelled',text:()=>new Promise(resolve=>{finish=resolve;})}]);
+  const signal=v._restorePreview.controller.signal;
+  v.cancelRestorePreview();
+  finish(snapshot);
+  await pending;
+  assert.equal(signal.aborted,true);
+  assert.equal(v.nodes['restore-report'].innerHTML,'');
+  assert.equal(v._restorePreview,null);
+});
+
+test('switching accounts, demo and share routes invalidate an existing preview',async()=>{
+  for(const patch of [{fbOwnerUser:{uid:'next'}},{_routeState:{mode:'artist'}},{_coverDemoActive:true},{fbOwnerUser:null}]){
+    const v=browser();
+    v.confirm=()=>assert.fail('wrong owner');
+    await v.restoreVault([new Blob([JSON.stringify(v.buildVaultBackup())])]);
+    Object.assign(v,patch);
+    v.confirmRestorePreview();
+    assert.equal(v._restorePreview,null);
+    assert.equal(v.nodes['restore-file'].textContent,'');
+    assert.equal(v.open,null);
+  }
+});
+
+test('oversized projects, damaged recordings and unreadable files never expose a restore action',async()=>{
+  const v=browser();
+  const snapshot=v.buildVaultBackup();
+  const zip=await vaultAudioArchive(snapshot,async()=>new Blob(['audio-marker']));
+  const damaged=Buffer.from(await zip.arrayBuffer());
+  damaged[damaged.indexOf('audio-marker')]^=1;
+  v.confirm=()=>assert.fail('invalid backup');
+  for (const file of [new Blob(['oops']),new Blob([damaged],{type:'application/zip'}),
+    new Blob([JSON.stringify({...snapshot,projects:[{id:'p',lyrics:'a'.repeat(950001)}]})])]){
+    await v.restoreVault([file]);
+    assert.equal(v.nodes['restore-confirm'].hidden,true);
+    assert.equal(v.nodes['restore-report'].innerHTML,'');
+    v.confirmRestorePreview();
+  }
+  assert.match(v.messages[1],/Damaged audio/);
+  assert.match(v.messages.at(-1),/storage limit/);
 });

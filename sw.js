@@ -118,6 +118,7 @@ var SHELL_ASSETS = [
   './js/features/ask.js',
   './js/features/maintenance.js',
   './js/features/backup.js',
+  './js/features/restore-preview.js',
   './js/features/sign-in.js',
   './js/features/keyboard.js',
   './js/boot.js',

@@ -41,3 +41,49 @@ test("export file names are slugged and stamped", () => {
   assert.equal(g.safeFileName("!!!"), "sonicvault");
   assert.match(g.backupStamp(), /^\d{8}-\d{4}$/);
 });
+
+test('backup validation rejects unsafe identities, broken song details and malformed containers', () => {
+  const ok = {tracks:[{id:'a'}],playlists:[]};
+  for (const patch of [
+    {format:'future'}, {format:0}, {format:[1]}, {app:''},
+    {settings:[]}, {settings:null}, {projects:[{id:'p'},{id:'p'}]},
+    ...['','a/b','__proto__','constructor','..'].map(id=>({tracks:[{id}]})),
+    {tracks:[{id:'a',title:{}}]}, {tracks:[{id:'a',audioURL:'javascript:alert(1)'}]},
+    {tracks:[{id:'a',audioData:'data:text/html,bad'}]}, {tracks:[{id:'a',instrumentalURL:'http://'}]},
+    {playlists:[{id:'p',trackIds:'a'}]}, {playlists:[{id:'p',trackIds:[null]}]},
+    {playlists:[{id:'p',tracks:[null]}]}, {playlists:[{id:'p',rules:[]}]}
+  ]) assert.ok(g.validateBackup({...ok,...patch}),JSON.stringify(patch));
+  assert.equal(g.validateBackup({...ok,tracks:[{id:'legacy',audioData:'data:audio/mp3;base64,YQ=='}]}),'');
+  assert.equal(g.validateBackup({...ok,playlists:[{id:'smart',rules:{genre:'pop'}}]}),'');
+});
+
+test('restore preview compares by ID, ignores field order and distinguishes bin changes', () => {
+  const current={tracks:[
+    {id:'same',title:'Same',nested:{x:1,y:2}}, {id:'gone'}, {id:'to-bin'}, {id:'from-bin',deletedAt:1}, {id:'edited'}
+  ], playlists:[{id:'p',trackIds:['edited']}], projects:[{id:'project',takes:['gone']}], settings:{theme:'dark'}};
+  const backup={tracks:[
+    {nested:{y:2,x:1},title:'Same',id:'same'}, {id:'to-bin',deletedAt:2}, {id:'from-bin'}, {id:'edited',title:'New'},
+    {id:'new',audioURL:'https://example.com/audio.mp3'}
+  ],playlists:[{id:'p',trackIds:['new','to-bin','absent']},{id:'mix',rules:{genre:'jazz'}}],
+    counts:{tracks:999},settings:{theme:'dark',aiWorker:{token:'ignore'}}};
+  const original=JSON.stringify([current,backup]);
+  const result=g.backupPreview(current,backup);
+  for(const [key,id] of Object.entries({added:'new',updated:'edited',removed:'gone',recycled:'to-bin',restored:'from-bin'})){
+    assert.deepEqual(result.tracks[key].map(row=>row.id),[id]);
+  }
+  assert.equal(result.active.tracks,4);
+  assert.equal(result.active.recycled,1);
+  assert.equal(result.recycledBefore,1);
+  assert.equal(result.playlists.updated.length,1);
+  assert.equal(result.playlists.added.length,1);
+  assert.equal(result.keepProjects,true);
+  assert.equal(result.projects.removed.length,0);
+  assert.equal(result.settingsChanged,false);
+  assert.deepEqual(result.missing.map(row=>row.count),[2,1]);
+  assert.equal(result.noAudio.length,4);
+  assert.equal(result.countMismatch,true);
+  assert.equal(JSON.stringify([current,backup]),original);
+  const replacement=g.backupPreview(current,{...backup,projects:[],settings:{theme:'light'}});
+  assert.equal(replacement.projects.removed.length,1);
+  assert.equal(replacement.settingsChanged,true);
+});

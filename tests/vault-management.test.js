@@ -307,3 +307,16 @@ test('a remote change during project editing prompts a refresh instead of overwr
   assert.equal(v.activeProject().title,'Remote');
   assert.match(v.message,/changed/);
 });
+
+test('restore keeps private worker settings and preserves settings omitted from legacy backups',()=>{
+  const v=vault();
+  v.appSettings={theme:'light',aiWorker:{token:'local'}};
+  const data=copy(v.buildVaultBackup());
+  delete data.settings;
+  v.applyBackup(data);
+  assert.deepEqual(copy(v.appSettings),{theme:'light',aiWorker:{token:'local'}});
+  assert.equal(v.svHasPendingWrite('settings'),false);
+  data.settings={theme:'dark',aiWorker:{token:'untrusted'}};
+  v.applyBackup(data);
+  assert.deepEqual(copy(v.appSettings),{theme:'dark',aiWorker:{token:'local'}});
+});

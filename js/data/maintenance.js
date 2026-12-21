@@ -98,31 +98,77 @@ async function vaultAudioArchive(snapshot, read, signal) {
   },signal);
 }
 
-// Only read the metadata entry of a SonicVault ZIP. Reading the entire
-// archive into one ArrayBuffer can exhaust memory on a phone.
-async function readVaultZipMetadata(file) {
+// The app writes plain ZIP32 entries in directory order. Check both headers
+// before trusting their offsets. Read large audio in chunks, one song at a time.
+async function readVaultZipMetadata(file, options) {
   var bad = new Error('Choose an intact SonicVault audio ZIP or a JSON backup.');
-  if (file.size < 62) throw bad;
-  var tail = new DataView(await file.slice(-22).arrayBuffer());
-  var count = tail.getUint16(10,true);
-  var start = tail.getUint32(16,true);
-  if (tail.getUint32(0,true) !== 0x06054b50 || count < 3 || count !== tail.getUint16(8,true)
-      || start + tail.getUint32(12,true) + 22 !== file.size || start + 56 > file.size - 22) throw bad;
-  var header = new DataView(await file.slice(0,40).arrayBuffer());
-  var central = new DataView(await file.slice(start,start+56).arrayBuffer());
-  var size = header.getUint32(22,true);
-  var checksum = header.getUint32(14,true);
-  var decoder = new TextDecoder();
-  if (header.getUint32(0,true) !== 0x04034b50 || header.getUint16(8,true) !== 0
-      || header.getUint16(26,true) !== 10 || header.getUint16(28,true) !== 0
-      || decoder.decode(new Uint8Array(header.buffer,30)) !== 'vault.json'
-      || size !== header.getUint32(18,true) || size + 40 > start
-      || central.getUint32(0,true) !== 0x02014b50 || central.getUint32(42,true) !== 0
-      || decoder.decode(new Uint8Array(central.buffer,46)) !== 'vault.json'
-      || size !== central.getUint32(24,true) || checksum !== central.getUint32(16,true)) throw bad;
-  var bytes = new Uint8Array(await file.slice(40,40+size).arrayBuffer());
-  if (playlistCRC(bytes) !== checksum) throw bad;
-  var data = JSON.parse(decoder.decode(bytes));
+  if (file.size < 62 || file.size >= 0xffffffff) throw bad;
+  var end = new DataView(await file.slice(-22).arrayBuffer());
+  var count = end.getUint16(10,true);
+  var start = end.getUint32(16,true);
+  if (end.getUint32(0,true) !== 0x06054b50 || count < 3 || count !== end.getUint16(8,true)
+      || end.getUint32(4,true) || end.getUint16(20,true) || start + end.getUint32(12,true) + 22 !== file.size) throw bad;
+  var decoder = new TextDecoder('utf-8',{fatal:true});
+  var directory = start, offset = 0;
+  function checkStop() { if (options && options.signal) options.signal.throwIfAborted(); }
+  async function entry() {
+    checkStop();
+    if (directory + 46 > file.size - 22 || offset + 30 > start) throw bad;
+    var dir = new DataView(await file.slice(directory,directory+46).arrayBuffer());
+    var local = new DataView(await file.slice(offset,offset+30).arrayBuffer());
+    var size = local.getUint32(22,true);
+    var length = local.getUint16(26,true);
+    var crc = local.getUint32(14,true);
+    if (!size || !length || dir.getUint32(0,true) !== 0x02014b50 || local.getUint32(0,true) !== 0x04034b50
+        || dir.getUint32(42,true) !== offset || dir.getUint16(28,true) !== length
+        || local.getUint16(28,true) || dir.getUint32(30,true) || dir.getUint16(34,true)
+        || local.getUint16(6,true) !== 0x800 || dir.getUint16(8,true) !== 0x800
+        || local.getUint16(8,true) || dir.getUint16(10,true)
+        || size !== local.getUint32(18,true) || size !== dir.getUint32(20,true) || size !== dir.getUint32(24,true)
+        || crc !== dir.getUint32(16,true) || directory + 46 + length > file.size - 22 || offset + 30 + length + size > start) throw bad;
+    var name = decoder.decode(await file.slice(offset+30,offset+30+length).arrayBuffer());
+    if (name !== decoder.decode(await file.slice(directory+46,directory+46+length).arrayBuffer())) throw bad;
+    directory += 46 + length;
+    offset += 30 + length;
+    var blob = file.slice(offset,offset+size);
+    offset += size;
+    return {name:name,blob:blob,crc:crc};
+  }
+  async function json(name) {
+    var item = await entry();
+    if (item.name !== name) throw bad;
+    var bytes = new Uint8Array(await item.blob.arrayBuffer());
+    if (playlistCRC(bytes) !== item.crc) throw bad;
+    return JSON.parse(decoder.decode(bytes));
+  }
+  var data = await json('vault.json');
   if (!data || data.app !== 'sonicvault' || !Array.isArray(data.tracks) || !data.tracks.length) throw bad;
+  if (!options || !options.verifyAudio) return data;
+
+  var problem = validateBackup(data);
+  if (problem) throw Object.assign(Error(problem), {code:'invalid-backup'});
+  var files = vaultAudioFiles(data.tracks);
+  if (count !== files.length + 2 || data.tracks.some(function(t) { return !vaultAudioSource(t); })) throw bad;
+  var paths = new Set(), entries = [];
+  for (var i = 0; i < files.length; i++) {
+    var item = await entry();
+    if (!/^audio\/[^/\\]+$/.test(item.name) || paths.has(item.name)) throw bad;
+    paths.add(item.name);
+    if (options.progress) options.progress(i + 1,files.length);
+    var checksum = 0;
+    var chunk = 1024 * 1024;
+    for (var pos = 0; pos < item.blob.size; pos += chunk) {
+      checkStop();
+      var part = new Uint8Array(await item.blob.slice(pos,pos+chunk).arrayBuffer());
+      checksum = playlistCRC(part,checksum);
+    }
+    if (checksum !== item.crc) {
+      throw Object.assign(Error('Damaged audio file in the ZIP. Select another backup or extract vault.json to review the original links.'), {code:'invalid-backup'});
+    }
+    entries.push({path:item.name,bytes:item.blob.size,uses:files[i].uses});
+  }
+  checkStop();
+  var index = await json('audio-index.json');
+  if (offset !== start || directory !== file.size - 22 || !sameBackupValue(index,entries)) throw bad;
   return data;
 }

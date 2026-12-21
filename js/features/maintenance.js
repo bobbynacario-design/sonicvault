@@ -12,6 +12,7 @@ function maintenanceOwner() {
 }
 
 function resetMaintenance() {
+  if (typeof cancelRestorePreview === 'function') cancelRestorePreview();
   if (_healthScan) _healthScan.controller.abort();
   if (_vaultZip) _vaultZip.controller.abort();
   _healthChecks.clear();

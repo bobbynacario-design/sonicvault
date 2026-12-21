@@ -4509,3 +4509,21 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
   .sync-banner-text{flex-basis:100%;text-align:center}
   #modal-sync .sec-action{min-height:44px}
 }
+
+/* Restore preview keeps the confirmation controls outside the comparison. */
+#modal-restore .modal{width:min(640px,100%);overflow-wrap:anywhere}
+#modal-restore button[hidden]{display:none}
+#restore-file{color:var(--muted);font-size:13px}
+#restore-status{font-size:14px;font-weight:500;margin:.65rem 0}
+#restore-report{max-height:45vh;overflow:auto;overscroll-behavior:contain;padding-right:.45rem}
+#restore-report p{margin:.45rem 0}
+.restore-warnings{padding:.45rem .8rem;border:1px solid var(--rim2);border-left:3px solid var(--danger);border-radius:10px}
+.restore-category{border-top:1px solid var(--rim2);padding:.6rem 0;display:grid;gap:.3rem}
+.restore-category span,#restore-report details{color:var(--muted);font-size:13px;line-height:1.6}
+#restore-report summary{cursor:pointer;padding:.2rem 0;color:var(--text)}
+#restore-report ul{margin:.2rem 0;padding-left:1.3rem}
+#modal-restore .modal-actions{flex-wrap:wrap}
+@media(max-width:640px){
+  #modal-restore button{min-height:44px;white-space:normal}
+  #restore-report summary{padding:.5rem 0}
+}

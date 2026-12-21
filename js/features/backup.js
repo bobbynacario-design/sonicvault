@@ -61,7 +61,7 @@ function applyBackup(data) {
   applyVaultPlaylists(data.playlists);
   // A backup carries no worker settings; the vault keeps the ones it has.
   var aiWorker = appSettings && appSettings.aiWorker;
-  window.appSettings = stripVaultSecrets(data.settings);
+  window.appSettings = stripVaultSecrets(data.settings === undefined ? appSettings : data.settings);
   if (aiWorker) window.appSettings.aiWorker = aiWorker;
   tracks = window.tracks;
   playlists = window.playlists;
@@ -69,41 +69,13 @@ function applyBackup(data) {
   invalidateFilterCache();
   persistTracks();
   save('playlists', playlists.concat(deletedPlaylists));
-  save('settings', appSettings);
+  if (data.settings !== undefined) save('settings', appSettings);
   window.refreshAll();
   showToast('Restored ' + tracks.length + ' tracks from the backup');
 }
 
-async function restoreVault(files) {
-  var file = files && files[0];
-  if (!file) return;
-  var uid = maintenanceOwner();
-  if (!uid) { showToast('Sign in to restore a private backup'); return; }
-  var zip = /\.zip$/i.test(file.name || '') || file.type === 'application/zip';
-  var data;
-  try {
-    data = zip ? await readVaultZipMetadata(file) : JSON.parse(await file.text());
-  } catch (e) {
-    showToast(zip ? 'Cannot read this audio ZIP. Check the archive or select vault.json.' : 'Could not read the JSON backup.');
-    return;
-  }
-  if (maintenanceOwner() !== uid) return;
-  var problem = validateBackup(data);
-  if (data && data.projects !== undefined && !validSongProjects(data.projects)) problem = 'Invalid song projects in the backup';
-  if (problem) { showToast(problem); return; }
-  var when = data.exported ? String(data.exported).slice(0, 16).replace('T', ' ') : 'unknown date';
-  var ok = confirm(
-    'Restore this backup?\n\n'
-    + 'Backup: ' + data.tracks.length + ' tracks, ' + data.playlists.length + ' playlists (' + when + ')\n'
-    + 'This vault: ' + tracks.length + ' tracks, ' + playlists.length + ' playlists\n\n'
-    + (zip ? 'This restores vault.json with the original audio links. If links have expired, extract the audio folder and import those recordings separately.\n\n' : '')
-    + (data.projects ? 'Includes ' + data.projects.length + ' projects. ' : 'Existing projects will be kept. ')
-    + 'The backup replaces the included data on every signed-in device.'
-  );
-  if (ok) applyBackup(data);
-}
-
 function renderBackupPanel() {
+  if (typeof refreshRestoreActions === 'function') refreshRestoreActions();
   if (typeof renderVaultZip === 'function') renderVaultZip();
   var summary = document.getElementById('backup-summary');
   if (summary) {
