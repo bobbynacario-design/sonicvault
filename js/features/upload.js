@@ -4,7 +4,7 @@
 var CLOUDINARY_CLOUD_NAME = 'dtw4em0ob';
 var CLOUDINARY_UPLOAD_PRESET = 'sonicvault_web';
 
-async function uploadToCloudinary(file, onProgress) {
+async function uploadToCloudinary(file, onProgress, signal) {
   var formData = new FormData();
   formData.append('file', file);
   formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
@@ -13,33 +13,45 @@ async function uploadToCloudinary(file, onProgress) {
 
   return new Promise(function(resolve, reject) {
     var xhr = new XMLHttpRequest();
+    var settled = false;
+    function finish(error, url) {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener('abort', stop);
+      if (error) reject(error);
+      else resolve(url);
+    }
+    function stop() {
+      finish(new Error('Upload stopped'));
+      xhr.abort();
+    }
     xhr.open('POST', 'https://api.cloudinary.com/v1_1/' + CLOUDINARY_CLOUD_NAME + '/auto/upload');
-
+    xhr.timeout = 10 * 60 * 1000;
     xhr.upload.addEventListener('progress', function(e) {
-      if (e.lengthComputable && onProgress) onProgress((e.loaded / e.total) * 100);
+      if (!settled && e.lengthComputable && e.total && onProgress) onProgress(Math.min(100, e.loaded / e.total * 100));
     });
-
     xhr.addEventListener('load', function() {
-      if (xhr.status === 200) {
-        var data = JSON.parse(xhr.responseText);
-        resolve(data.secure_url);
-      } else {
-        reject(new Error('Upload failed: ' + xhr.status));
+      if (xhr.status !== 200) { finish(new Error(importFailure(xhr.status))); return; }
+      try {
+        var url = JSON.parse(xhr.responseText).secure_url;
+        if (typeof url !== 'string' || new URL(url).protocol !== 'https:') throw Error();
+        finish(null, url);
+      } catch (e) {
+        finish(new Error('The host did not return a valid audio link. Retry the upload.'));
       }
     });
-
-    xhr.addEventListener('error', function() {
-      reject(new Error('Upload network error'));
-    });
-
-    xhr.send(formData);
+    xhr.addEventListener('error', function() { finish(new Error(importFailure(0))); });
+    xhr.addEventListener('timeout', function() { finish(new Error('Upload timed out. Check your connection and retry.')); });
+    xhr.addEventListener('abort', function() { finish(new Error('Upload stopped')); });
+    if (signal && signal.aborted) { stop(); return; }
+    if (signal) signal.addEventListener('abort',stop);
+    try { xhr.send(formData); } catch (e) { finish(e); }
   });
 }
 
 var _pendingUploads = [];
 var _uploadFocusId = '';
 var _isSavingUploads = false;
-var _uploadBatchTargetIds = [];
 
 function getUploadDraftById(id) {
   return _pendingUploads.find(function(item) { return item.id === id; }) || null;
@@ -53,8 +65,6 @@ function setUploadFocus(id) {
   if (!getUploadDraftById(id)) return;
   _uploadFocusId = id;
   renderPendingPreview();
-  renderUploadQueue();
-  renderUploadEditor();
 }
 
 function stepUploadFocus(delta) {
@@ -117,15 +127,11 @@ function probeUploadDraft(draft) {
   tempAudio.src = draft.objectURL;
   tempAudio.addEventListener('loadedmetadata', function() {
     draft.duration = tempAudio.duration || 0;
-    renderPendingPreview();
-    renderUploadQueue();
-    renderUploadEditor();
+    if (getUploadDraftById(draft.id)) renderPendingPreview();
   }, { once:true });
   tempAudio.addEventListener('error', function() {
     draft.duration = 0;
-    renderPendingPreview();
-    renderUploadQueue();
-    renderUploadEditor();
+    if (getUploadDraftById(draft.id)) renderPendingPreview();
   }, { once:true });
   decodeUploadPeaks(draft);
 }
@@ -148,10 +154,9 @@ async function decodeUploadPeaks(draft) {
     draft.sunoId = stamp.id;
   }
   var embedded = findEmbeddedLyrics(new Uint8Array(bufferData));
-  if (embedded && !getTrackLyrics(draft)) {
+  if (embedded && !getTrackLyrics(draft) && getUploadDraftById(draft.id)) {
     draft.lyrics = embedded;
-    renderUploadQueue();
-    renderUploadEditor();
+    renderPendingPreview();
   }
   if (!(window.AudioContext || window.webkitAudioContext)) return;
   try {
@@ -164,40 +169,16 @@ async function decodeUploadPeaks(draft) {
   }
 }
 
-function renderUploadProgress() {
-  var wrap = document.getElementById('upload-progress');
-  var bar = document.getElementById('upload-progress-bar');
-  var pct = document.getElementById('upload-progress-pct');
-  var copy = document.getElementById('upload-progress-copy');
-  var stats = document.getElementById('upload-progress-stats');
-  if (!wrap || !bar || !pct || !copy || !stats) return;
-
-  if (!_pendingUploads.length && !_uploadBatchTargetIds.length) {
-    wrap.style.display = 'none';
-    bar.style.width = '0%';
-    pct.textContent = '0%';
-    stats.innerHTML = '';
-    return;
-  }
-
-  var targetIds = _uploadBatchTargetIds.length ? _uploadBatchTargetIds.slice() : _pendingUploads.map(function(item) { return item.id; });
-  var targetItems = targetIds.map(function(id) { return getUploadDraftById(id); }).filter(Boolean);
-  var total = targetIds.length || 1;
-  var sum = 0;
-  targetItems.forEach(function(item) { sum += Number(item.progress || 0); });
-  var overall = Math.round(sum / total);
-  var doneCount = _pendingUploads.filter(function(item) { return item.status === 'done'; }).length;
-  var errorCount = _pendingUploads.filter(function(item) { return item.status === 'error'; }).length;
-  var active = _pendingUploads.find(function(item) { return item.status === 'uploading'; });
-
-  wrap.style.display = 'block';
-  bar.style.width = overall + '%';
-  pct.textContent = overall + '%';
-  copy.textContent = active ? ('Uploading "' + active.title + '" and writing its metadata into the vault.') : (_isSavingUploads ? 'Finishing the current batch and refreshing the library rails.' : 'Batch queued and ready to upload.');
-  stats.innerHTML = ''
-    + '<span class="upload-progress-stat">' + _pendingUploads.length + ' queued</span>'
-    + '<span class="upload-progress-stat">' + doneCount + ' saved</span>'
-    + '<span class="upload-progress-stat">' + errorCount + ' failed</span>';
+function renderUploadActions() {
+  var summary = document.getElementById('upload-queue-summary');
+  var saveBtn = document.getElementById('upload-save-all-btn');
+  var clearBtn = document.getElementById('upload-clear-btn');
+  if (!summary || !saveBtn || !clearBtn) return;
+  var counts = importSummary(_pendingUploads,_importSaved);
+  summary.textContent = _pendingUploads.length + ' in queue · ' + counts.ready + ' ready · ' + counts.failed + ' failed';
+  saveBtn.textContent = _isSavingUploads ? 'Uploading…' : 'Save ready (' + counts.ready + ')';
+  saveBtn.disabled = _isSavingUploads || !counts.ready || navigator.onLine === false;
+  clearBtn.disabled = _isSavingUploads;
 }
 
 function renderUploadQueue() {
@@ -217,29 +198,26 @@ function renderUploadQueue() {
     return;
   }
 
-  var readyCount = _pendingUploads.filter(function(item) { return item.status === 'pending' || item.status === 'error'; }).length;
-  summary.textContent = _pendingUploads.length + ' track' + (_pendingUploads.length !== 1 ? 's' : '') + ' in queue. ' + readyCount + ' still need the save pass.';
-  saveBtn.textContent = _isSavingUploads ? 'Uploading...' : 'Save all (' + readyCount + ')';
-  saveBtn.disabled = _isSavingUploads || !readyCount;
-  clearBtn.disabled = _isSavingUploads;
+  renderUploadActions();
 
   el.innerHTML = _pendingUploads.map(function(item, index) {
-    var statusLabel = item.status === 'done' ? 'Saved' : item.status === 'error' ? 'Retry' : item.status === 'uploading' ? 'Uploading' : 'Queued';
+    var statusLabel = item.status === 'done' ? 'Saved' : item.status === 'error' ? 'Failed' : item.status === 'uploading' ? 'Uploading' : importBlocker(item) || 'Ready';
     var aiSourceLabel = getAIMetadataSourceLabel(item);
     var aiLabel = item.aiStatus === 'generating' ? 'Generating' : item.aiStatus === 'error' ? 'AI retry' : item.aiGeneratedAt ? ((aiSourceLabel || 'AI') + ' ready') : 'AI pending';
     return ''
-      + '<div class="upload-queue-item' + (_uploadFocusId === item.id ? ' active' : '') + (item.status === 'done' ? ' done' : '') + (item.status === 'error' ? ' error' : '') + '" onclick="setUploadFocus(' + jsq(item.id) + ')">'
+      + '<div id="import-row-' + attr(item.id) + '" class="upload-queue-item' + (_uploadFocusId === item.id ? ' active' : '') + (item.status === 'done' ? ' done' : '') + (item.status === 'error' ? ' error' : '') + '" onclick="setUploadFocus(' + jsq(item.id) + ')">'
       +   buildCoverArt(item, 'xs', false)
       +   '<div class="upload-queue-main">'
-      +     '<input class="form-input upload-queue-title-input" type="text" value="' + attr(item.title) + '" placeholder="Untitled release" ' + (_isSavingUploads ? 'disabled' : '') + ' onclick="event.stopPropagation()" onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('title') + ', this.value)">'
+      +     '<input class="form-input upload-queue-title-input" type="text" value="' + attr(item.title) + '" placeholder="Untitled release" ' + (_isSavingUploads ? 'disabled' : '') + ' onclick="event.stopPropagation()" oninput="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('title') + ', this.value,true)">'
       +     '<div class="upload-queue-meta">' + esc(item.file.name) + ' / ' + formatFileSize(item.file.size) + ' / ' + (item.duration ? fmtTime(item.duration) : 'Length pending') + (item.error ? ' / ' + esc(item.error) : '') + '</div>'
       +     '<div class="upload-queue-pill-row"><span class="meta-pill highlight">' + esc(item.genre || 'Other') + '</span><span class="meta-pill">' + esc(item.mood || 'Mood') + '</span><span class="meta-pill">' + esc(item.source || 'Suno') + '</span><span class="upload-queue-status">' + statusLabel + '</span><span class="upload-queue-status">' + aiLabel + '</span></div>'
-      +     (!hasLyrics(item) ? '<div class="upload-queue-alert">Lyrics required before this manual upload can be saved.</div>' : '')
-      +     '<div class="upload-queue-progress"><div class="upload-queue-progress-fill" style="width:' + Math.round(item.progress || 0) + '%"></div></div>'
+      +     '<div class="upload-queue-alert"' + (hasLyrics(item) ? ' hidden' : '') + '>Lyrics required before this manual upload can be saved.</div>'
+      +     '<div class="upload-queue-progress"><div id="import-file-' + attr(item.id) + '" class="upload-queue-progress-fill" style="width:' + Math.round(item.progress || 0) + '%"></div></div>'
       +   '</div>'
       // The row stays clickable for pointers. Keyboard users get an explicit
       // Edit button rather than a focusable row wrapping a text input.
       +   '<div class="upload-queue-actions"><div class="upload-queue-status">#' + (index + 1) + '</div>'
+      +     (item.status === 'error' ? '<button class="queue-remove-btn import-retry-one" ' + (_isSavingUploads || navigator.onLine === false ? 'disabled' : '') + ' onclick="event.stopPropagation();retryUploads(' + jsq(item.id) + ')">Retry</button>' : '')
       +     '<button class="queue-remove-btn" aria-pressed="' + (_uploadFocusId === item.id ? 'true' : 'false') + '" onclick="event.stopPropagation();setUploadFocus(' + jsq(item.id) + ')">' + (_uploadFocusId === item.id ? 'Editing' : 'Edit') + '</button>'
       +     '<button class="queue-remove-btn" ' + (_isSavingUploads ? 'disabled' : '') + ' onclick="event.stopPropagation();removePendingUpload(' + jsq(item.id) + ')">Remove</button>'
       +   '</div>'
@@ -260,24 +238,22 @@ function renderUploadEditor() {
   var aiState = item.aiStatus === 'generating' ? 'Generating metadata...' : item.aiStatus === 'error' ? ('AI metadata failed: ' + esc(item.aiError || 'Unknown error')) : item.aiGeneratedAt ? ((aiSourceLabel || 'AI') + ' metadata generated ' + esc(new Date(item.aiGeneratedAt).toLocaleString())) : 'Generate metadata from title, prompt, and lyrics when you are ready.';
   var aiFacts = [item.aiTheme, item.aiEnergy, item.aiVocalStyle, item.aiEra].filter(Boolean);
 
-  var lyricsBanner = !hasLyrics(item)
-    ? '<div class="upload-lyrics-banner" role="alert">⚠ Lyrics required — paste the full lyric sheet below before this track can be saved to the vault.</div>'
-    : '';
+  var lyricsBanner = '<div class="upload-lyrics-banner" role="alert"' + (hasLyrics(item) ? ' hidden' : '') + '>Lyrics required — paste the full lyric sheet below before this track can be saved to the vault.</div>';
 
   el.innerHTML = ''
     + '<div class="upload-editor-card">'
     +   lyricsBanner
-    +   '<div class="upload-editor-head"><div class="upload-editor-copy"><div class="section-kicker">Focused release</div><div class="section-title">' + esc(item.title || 'Untitled release') + '</div><div class="upload-editor-meta">' + esc(item.file.name) + ' / ' + formatFileSize(item.file.size) + ' / ' + (item.duration ? fmtTime(item.duration) : 'Length pending') + '</div></div><div class="upload-editor-nav"><button class="sec-action" onclick="stepUploadFocus(-1)"' + (_pendingUploads[0] && _pendingUploads[0].id === item.id ? ' disabled' : '') + '>Prev</button><button class="sec-action" onclick="stepUploadFocus(1)"' + (_pendingUploads[_pendingUploads.length - 1] && _pendingUploads[_pendingUploads.length - 1].id === item.id ? ' disabled' : '') + '>Next</button><div class="upload-queue-status">' + esc(item.status === 'done' ? 'Saved to vault' : item.status === 'error' ? 'Needs retry' : item.status === 'uploading' ? 'Uploading now' : 'Ready to save') + '</div></div></div>'
+    +   '<div class="upload-editor-head"><div class="upload-editor-copy"><div class="section-kicker">Focused release</div><div class="section-title">' + esc(item.title || 'Untitled release') + '</div><div class="upload-editor-meta">' + esc(item.file.name) + ' / ' + formatFileSize(item.file.size) + ' / ' + (item.duration ? fmtTime(item.duration) : 'Length pending') + '</div></div><div class="upload-editor-nav"><button class="sec-action" onclick="stepUploadFocus(-1)"' + (_pendingUploads[0] && _pendingUploads[0].id === item.id ? ' disabled' : '') + '>Prev</button><button class="sec-action" onclick="stepUploadFocus(1)"' + (_pendingUploads[_pendingUploads.length - 1] && _pendingUploads[_pendingUploads.length - 1].id === item.id ? ' disabled' : '') + '>Next</button><div class="upload-queue-status">' + esc(item.status === 'done' ? 'Saved to vault' : item.status === 'error' ? 'Needs retry' : item.status === 'uploading' ? 'Uploading now' : importBlocker(item) || 'Ready to save') + '</div></div></div>'
     +   buildCoverArt(item, 'md', true)
     +   '<div class="form-grid">'
-    +     '<div class="form-group"><label class="form-label">Title</label><input class="form-input" type="text" value="' + attr(item.title) + '" ' + (_isSavingUploads ? 'disabled' : '') + ' onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('title') + ', this.value)"></div>'
+    +     '<div class="form-group"><label class="form-label">Title</label><input class="form-input" type="text" value="' + attr(item.title) + '" ' + (_isSavingUploads ? 'disabled' : '') + ' oninput="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('title') + ', this.value,true)"></div>'
     +     '<div class="form-group"><label class="form-label">Genre</label><select class="form-input" ' + (_isSavingUploads ? 'disabled' : '') + ' onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('genre') + ', this.value)">' + buildSelectOptions(['Synthwave','Lo-fi','Electronic','Ambient','Hip Hop','Rock','Pop','Folk','Jazz','Classical','R&B','Chiptune','Metal','Country','Other'], item.genre) + '</select></div>'
     +     '<div class="form-group"><label class="form-label">Mood</label><select class="form-input" ' + (_isSavingUploads ? 'disabled' : '') + ' onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('mood') + ', this.value)">' + buildSelectOptions(['Energetic','Chill','Intense','Dreamy','Warm','Playful','Melancholic','Uplifting','Dark'], item.mood) + '</select></div>'
     +     '<div class="form-group"><label class="form-label">Source</label><select class="form-input" ' + (_isSavingUploads ? 'disabled' : '') + ' onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('source') + ', this.value)">' + buildSelectOptions(['Suno','Lyria','Udio','Original','Other'], item.source) + '</select></div>'
     +     '<div class="form-group"><label class="form-label">Cover style</label><select class="form-input" ' + (_isSavingUploads ? 'disabled' : '') + ' onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('coverStyle') + ', this.value)">' + buildCoverStyleOptions(getCoverStyle(item)) + '</select></div>'
     +   '</div>'
-    +   '<div class="form-group"><label class="form-label">Prompt / notes</label><textarea class="form-input" rows="6" placeholder="Optional notes for this specific release..." ' + (_isSavingUploads ? 'disabled' : '') + ' onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('prompt') + ', this.value)">' + esc(item.prompt || '') + '</textarea></div>'
-    +   '<div class="form-group"><label class="form-label">Lyrics (required for manual uploads)</label><textarea class="form-input upload-lyrics-text" rows="10" placeholder="Paste the full lyric sheet you used before generating this song..." ' + (_isSavingUploads ? 'disabled' : '') + ' onchange="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('lyrics') + ', this.value)">' + esc(item.lyrics || '') + '</textarea>' + (!hasLyrics(item) ? '<div class="lyrics-status">Lyrics are required before save.</div>' : '') + '</div>'
+    +   '<div class="form-group"><label class="form-label">Prompt / notes</label><textarea class="form-input" rows="6" placeholder="Optional notes for this specific release..." ' + (_isSavingUploads ? 'disabled' : '') + ' oninput="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('prompt') + ', this.value,true)">' + esc(item.prompt || '') + '</textarea></div>'
+    +   '<div class="form-group"><label class="form-label">Lyrics (required for manual uploads)</label><textarea class="form-input upload-lyrics-text" rows="10" placeholder="Paste the full lyric sheet you used before generating this song..." ' + (_isSavingUploads ? 'disabled' : '') + ' oninput="updateUploadDraftField(' + jsq(item.id) + ', ' + jsq('lyrics') + ', this.value,true)">' + esc(item.lyrics || '') + '</textarea>' + '<div class="lyrics-status"' + (hasLyrics(item) ? ' hidden' : '') + '>Lyrics are required before save.</div>' + '</div>'
     +   '<div class="upload-ai-card"><div class="section-kicker" style="margin-bottom:0">Metadata assist</div><div class="upload-ai-copy">' + aiState + '</div>' + (aiSourceLabel ? '<div class="ai-chip-row"><span class="ai-chip">' + esc(aiSourceLabel) + ' source</span></div>' : '') + (item.aiSummary ? '<div class="upload-ai-copy"><strong>Summary</strong> ' + esc(item.aiSummary) + '</div>' : '') + (item.aiTags && item.aiTags.length ? '<div class="ai-chip-row">' + item.aiTags.map(function(tag) { return '<span class="ai-chip">' + esc(tag) + '</span>'; }).join('') + '</div>' : '') + (aiFacts.length || (item.aiInstruments && item.aiInstruments.length) ? '<div class="upload-ai-meta">' + aiFacts.map(function(fact) { return '<span class="ai-chip">' + esc(fact) + '</span>'; }).join('') + (item.aiInstruments || []).map(function(inst) { return '<span class="ai-chip">' + esc(inst) + '</span>'; }).join('') + '</div>' : '') + '<div class="upload-batch-actions"><button class="sec-action" onclick="generateMetadataForUpload(' + jsq(item.id) + ')">' + (item.aiGeneratedAt ? 'Regenerate metadata' : 'Generate AI metadata') + '</button><button class="sec-action" onclick="acceptAIMetadata(' + jsq(item.id) + ')"' + (item.aiGeneratedAt ? '' : ' disabled') + '>Accept suggestions</button><button class="sec-action" onclick="keepManualMetadata(' + jsq(item.id) + ')">Keep my manual values</button></div></div>'
     + '</div>';
 }
@@ -288,7 +264,7 @@ function buildSelectOptions(list, current) {
   }).join('');
 }
 
-function renderPendingPreview() {
+function renderPendingPreview(previewOnly) {
   var el = document.getElementById('upload-preview');
   if (!el) return;
   updateAIConfigStatus();
@@ -301,14 +277,15 @@ function renderPendingPreview() {
     return;
   }
 
-  var savedCount = _pendingUploads.filter(function(entry) { return entry.status === 'done'; }).length;
+  var savedCount = _importSaved.length;
   el.innerHTML = '<div class="section-kicker">Pending release</div><div class="spotlight-card" style="grid-template-columns:110px minmax(0,1fr);padding:0;background:none;border:none">' + buildCoverArt(item, 'md', true) + '<div class="spotlight-meta"><div class="spotlight-title" style="font-size:26px">' + esc(item.title || 'Untitled release') + '</div><div class="spotlight-sub">' + esc(getTrackSummary(item) || getTrackPromptExcerpt(item, 140)) + '</div><div class="pill-row"><span class="meta-pill highlight">' + esc(item.genre || item.aiGenre || 'Other') + '</span><span class="meta-pill">' + esc(item.mood || item.aiMood || 'Mood') + '</span><span class="meta-pill">' + esc(item.source || 'Suno') + '</span><span class="meta-pill">' + (item.duration ? fmtTime(item.duration) : 'Length pending') + '</span>' + (!hasLyrics(item) ? '<span class="meta-pill" style="color:var(--danger);border-color:rgba(255,124,116,.3)">Lyrics required</span>' : '') + '</div>' + (item.aiTags && item.aiTags.length ? '<div class="ai-chip-row">' + item.aiTags.slice(0, 6).map(function(tag) { return '<span class="ai-chip">' + esc(tag) + '</span>'; }).join('') + '</div>' : '') + '<div class="track-stats"><span>' + _pendingUploads.length + ' in queue / ' + savedCount + ' saved</span><span>' + esc(item.file.name) + '</span></div></div></div>';
+  if (previewOnly === true) return;
   renderUploadQueue();
   renderUploadEditor();
   renderUploadProgress();
 }
 
-function updateUploadDraftField(id, field, value) {
+function updateUploadDraftField(id, field, value, typing) {
   var item = getUploadDraftById(id);
   if (!item || _isSavingUploads) return;
   item[field] = field === 'title' ? String(value || '') : value;
@@ -317,6 +294,12 @@ function updateUploadDraftField(id, field, value) {
   if (field === 'genre') item.genreEdited = true;
   if (field === 'mood') item.moodEdited = true;
   if (field === 'title' || field === 'prompt' || field === 'lyrics') item.aiDirty = true;
+  // Capture text before an async probe can refresh this editor. Leave the
+  // input mounted while the listener types so focus and selection survive.
+  if (typing) {
+    refreshImportText(item,field);
+    return;
+  }
   renderPendingPreview();
 }
 
@@ -344,12 +327,16 @@ function removePendingUpload(id) {
   if (!item) return;
   if (item.objectURL) URL.revokeObjectURL(item.objectURL);
   _pendingUploads = _pendingUploads.filter(function(entry) { return entry.id !== id; });
+  _importNotice = '';
   if (_uploadFocusId === id) _uploadFocusId = _pendingUploads[0] ? _pendingUploads[0].id : '';
   renderPendingPreview();
 }
 
 function handleFileUpload(files) {
   if (!files || !files.length) return;
+  if (!_pendingUploads.length && !_isSavingUploads) _importSaved = [];
+  _importSkipped = [];
+  _importNotice = '';
   var list = Array.prototype.slice.call(files);
   var existing = {};
   _pendingUploads.forEach(function(item) {
@@ -365,19 +352,23 @@ function handleFileUpload(files) {
   list.forEach(function(file) {
     var key = file.name + '|' + file.size + '|' + file.lastModified;
     if (existing[key]) {
+      _importSkipped.push({ name:file.name, reason:'Already queued' });
       skippedDup++;
       return;
     }
     var copy = findVaultCopy(tracks, file.name, file.size);
     if (copy) {
+      _importSkipped.push({ name:file.name, reason:'Already in vault' });
       inVault.push(copy.title || file.name);
       return;
     }
-    if (!String(file.type || '').startsWith('audio/')) {
+    if (!file.size || !String(file.type || '').startsWith('audio/')) {
+      _importSkipped.push({ name:file.name, reason:file.size ? 'Not audio' : 'Empty file' });
       skippedAudio++;
       return;
     }
     if (file.size > 100 * 1024 * 1024) {
+      _importSkipped.push({ name:file.name, reason:'Over 100 MB' });
       skippedSize++;
       return;
     }
@@ -394,9 +385,11 @@ function handleFileUpload(files) {
     renderPendingPreview();
   }
 
+  renderImportResults();
+  renderUploadProgress();
   var notes = [];
   if (added.length) notes.push(added.length + ' added');
-  if (skippedAudio) notes.push(skippedAudio + ' not audio');
+  if (skippedAudio) notes.push(skippedAudio + ' empty or not audio');
   if (skippedSize) notes.push(skippedSize + ' over 100MB');
   if (skippedDup) notes.push(skippedDup + ' duplicate');
   if (inVault.length) notes.push(inVault.length === 1 ? '“' + inVault[0] + '” is already in your vault' : inVault.length + ' already in your vault');
@@ -413,7 +406,7 @@ function cancelUpload() {
   });
   _pendingUploads = [];
   _uploadFocusId = '';
-  _uploadBatchTargetIds = [];
+  _importNotice = '';
   document.getElementById('upload-form').style.display = 'none';
   document.getElementById('upload-progress').style.display = 'none';
   renderPendingPreview();
@@ -474,91 +467,6 @@ function addTracksToVault(createdTracks) {
   saveWaveformCache();
   tracks = createdTracks.concat(tracks);
   persistTracks();
-}
-
-async function saveAllUploads() {
-  var pending = _pendingUploads.filter(function(item) {
-    return item.status === 'pending' || item.status === 'error';
-  });
-  if (!pending.length) {
-    showToast('No queued tracks to save');
-    return;
-  }
-
-  var missingTitle = pending.find(function(item) { return !String(item.title || '').trim(); });
-  if (missingTitle) {
-    _uploadFocusId = missingTitle.id;
-    renderPendingPreview();
-    showToast('Every queued track needs a title');
-    return;
-  }
-  var missingLyrics = pending.find(function(item) { return !hasLyrics(item); });
-  if (missingLyrics) {
-    _uploadFocusId = missingLyrics.id;
-    renderPendingPreview();
-    showToast('Lyrics are required before manual uploads can be saved');
-    return;
-  }
-
-  _isSavingUploads = true;
-  _uploadBatchTargetIds = pending.map(function(item) { return item.id; });
-  pending.forEach(function(item) {
-    item.progress = 0;
-    if (item.status !== 'done') item.status = 'pending';
-    item.error = '';
-  });
-  renderPendingPreview();
-
-  var createdTracks = [];
-  for (var i = 0; i < pending.length; i++) {
-    var item = pending[i];
-    item.status = 'uploading';
-    renderPendingPreview();
-
-    try {
-      var audioURL = await uploadToCloudinary(item.file, function(pct) {
-        item.progress = pct;
-        renderUploadQueue();
-        renderUploadProgress();
-      });
-
-      item.progress = 100;
-      item.status = 'done';
-      createdTracks.push(trackFromUploadDraft(item, audioURL, i));
-      renderPendingPreview();
-    } catch (e) {
-      console.error('Upload failed:', e);
-      item.status = 'error';
-      item.progress = 0;
-      item.error = 'Upload failed';
-      renderPendingPreview();
-    }
-  }
-
-  if (createdTracks.length) addTracksToVault(createdTracks);
-
-  var failedCount = _pendingUploads.filter(function(item) { return item.status === 'error'; }).length;
-  var completedIds = {};
-  _pendingUploads.filter(function(item) { return item.status === 'done'; }).forEach(function(item) {
-    completedIds[item.id] = 1;
-    if (item.objectURL) URL.revokeObjectURL(item.objectURL);
-  });
-  _pendingUploads = _pendingUploads.filter(function(item) { return !completedIds[item.id]; });
-  _uploadFocusId = _pendingUploads[0] ? _pendingUploads[0].id : '';
-  _isSavingUploads = false;
-  _uploadBatchTargetIds = [];
-
-  renderPendingPreview();
-  window.refreshAll();
-
-  if (createdTracks.length && !failedCount) {
-    switchView('library');
-    showToast(createdTracks.length + ' track' + (createdTracks.length !== 1 ? 's' : '') + ' saved');
-  } else if (createdTracks.length && failedCount) {
-    showToast(createdTracks.length + ' saved / ' + failedCount + ' failed');
-  } else {
-    showToast('Batch upload failed');
-  }
 }
 
 var dropZone = document.getElementById('upload-drop');

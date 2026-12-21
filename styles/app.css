@@ -4458,3 +4458,21 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
   #library-health button,#vault-backup-panel button{min-height:44px}
   #vault-backup-panel .section-action-row{flex-wrap:wrap}
 }
+
+/* Import status and recovery */
+#upload-progress [hidden],#upload-form .lyrics-status[hidden],#upload-form .upload-lyrics-banner[hidden],#upload-form .upload-queue-alert[hidden]{display:none}
+#upload-progress-copy,#import-results li,.upload-queue-meta,.upload-editor-meta{overflow-wrap:anywhere}
+.import-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-top:.9rem}
+.import-buttons:not(:has(button:not([hidden]))){display:none}
+#import-results details{margin-top:.9rem;color:var(--muted);font-size:.9rem}
+#import-results summary{cursor:pointer;font-weight:600;color:var(--text)}
+#import-results ul{max-height:12rem;overflow:auto;padding-left:1.3rem;line-height:1.8;margin-top:.5rem}
+#import-session-note{margin-top:.85rem}
+.upload-queue-item.error .upload-queue-meta{color:var(--danger)}
+.import-retry-one{color:var(--accent-dynamic);border-color:currentColor;font-weight:700}
+#upload-progress-meter{overflow:hidden}
+@media(max-width:700px){
+  .upload-queue-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .upload-queue-actions button,.import-buttons button{min-height:44px}
+  .upload-batch-head{flex-wrap:wrap}
+}
