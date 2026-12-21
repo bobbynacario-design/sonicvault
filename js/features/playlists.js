@@ -355,6 +355,7 @@ function renderSmartMixes() {
 }
 
 function renderPlaylists() {
+  if (typeof renderOfflineStorage === 'function') renderOfflineStorage();
   if (typeof renderSentencePlaylist === 'function') renderSentencePlaylist();
   renderPlaylistHero();
   renderSmartMixes();
@@ -522,7 +523,7 @@ function viewPlaylist(id) {
         +     (!pl.rules && items.length > 1 ? '<button role="menuitem" onclick="closeAllCardMenus();shufflePlaylistMix(' + jsq(pl.id) + ')">Shuffle the order</button>' : '')
         +     '<button role="menuitem" onclick="closeAllCardMenus();duplicatePlaylist(' + jsq(pl.id) + ')">' + (pl.rules ? 'Make a fixed copy to edit or share' : 'Duplicate') + '</button>'
         +     (items.length && items.some(hasZipAudio) ? '<button role="menuitem" onclick="closeAllCardMenus();downloadPlaylistZip(' + jsq(pl.id) + ')">Download ZIP</button>' : '')
-        +     (typeof offlineSupported === 'function' && offlineSupported() && offlineTracksOf(pl).length
+        +     (typeof offlineSupported === 'function' && offlineSupported() && (offlineOn || offlineTracksOf(pl).length)
                 ? (offlineOn
                     ? '<button role="menuitem" onclick="closeAllCardMenus();removePlaylistOffline(' + jsq(pl.id) + ').then(function(){viewPlaylist(' + jsq(pl.id) + ')})">Remove offline copy</button>'
                     : '<button role="menuitem" onclick="closeAllCardMenus();keepPlaylistOffline(' + jsq(pl.id) + ')">Keep offline</button>')

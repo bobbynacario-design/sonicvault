@@ -4476,3 +4476,18 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
   .upload-queue-actions button,.import-buttons button{min-height:44px}
   .upload-batch-head{flex-wrap:wrap}
 }
+
+/* Device downloads in Playlists */
+#offline-storage[hidden],#offline-storage-toggle[hidden]{display:none}
+#offline-storage{margin:0 0 1.2rem;padding:.3rem 1rem .7rem;border:1px solid var(--rim2);border-radius:16px;font-size:14px;line-height:1.55}
+.download-row,.download-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.download-row{justify-content:space-between;gap:.7rem;padding:.8rem 0;overflow-wrap:anywhere}
+.download-row:not(:first-child){border-top:1px solid var(--rim2)}
+.download-row>div:first-child{min-width:0;flex:1 1 14rem}
+.download-row ul{margin:.35rem 0 0;padding-left:1.2rem;color:var(--danger);font-size:13px}
+#offline-job-status:not(:empty){padding-bottom:.4rem}
+#offline-storage>.download-actions:has(button){margin-bottom:.6rem}
+@media(max-width:640px){
+  #offline-storage{padding-inline:.7rem}
+  #offline-storage .sec-action{min-height:44px;white-space:normal}
+}

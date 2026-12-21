@@ -426,6 +426,7 @@ onAuthStateChanged(auth, function(user) {
   var ownerCandidate = !!(user && user.email);
   if (window.fbOwnerUser && (!ownerCandidate || window.fbOwnerUser.uid !== user.uid)) window.resetImportSession();
   window.fbOwnerUser = ownerCandidate ? { email:user.email, uid:user.uid || '' } : null;
+  if (window.resetOfflineStorage) window.resetOfflineStorage();
   if (window.resetMaintenance) window.resetMaintenance();
   if (window.resetPublishing) window.resetPublishing();
   window.selectPlaybackOwner(ownerCandidate ? user.uid : '');

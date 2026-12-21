@@ -103,6 +103,7 @@ var SHELL_ASSETS = [
   './js/features/costs.js',
   './js/features/playlists.js',
   './js/features/offline.js',
+  './js/features/offline-storage.js',
   './js/features/publishing.js',
   './js/features/share.js',
   './js/features/edit-track.js',
@@ -202,8 +203,9 @@ function buildRangeResponse(request, response) {
 function audioStrategy(request) {
   return caches.open(OFFLINE_CACHE).then(function(offline) {
     return offline.match(request.url);
-  }).then(function(kept) {
+  }).catch(function() { return null; }).then(function(kept) {
     if (kept) return buildRangeResponse(request, kept);
+    if (!isAudioRequest(new URL(request.url), request)) return fetch(request);
     return cachedAudio(request);
   });
 }
@@ -342,7 +344,7 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  if (isAudioRequest(url, request)) {
+  if (isAudioRequest(url, request) || request.destination === 'audio') {
     event.respondWith(audioStrategy(request));
     return;
   }
