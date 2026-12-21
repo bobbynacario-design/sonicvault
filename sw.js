@@ -64,6 +64,7 @@ var SHELL_ASSETS = [
   './js/features/store.js',
   './js/features/vault.js',
   './js/features/sync.js',
+  './js/features/sync-status.js',
   './js/features/shell.js',
   './js/features/modals.js',
   './js/features/routes.js',

@@ -52,6 +52,7 @@ function renderMaintenanceStatus() {
   }
   var links = _healthShares ? _healthShares.text : 'Check live songs, playlists and artist pages';
   root.innerHTML = '<div class="maintenance-line"><span>Cloud sync · ' + (navigator.onLine === false ? 'Offline · ' : '') + count + ' pending</span>'
+    + '<button class="sec-action" onclick="openSyncDetails()">Sync details</button>'
     + (count ? '<button class="sec-action" onclick="retrySyncNow()">Retry sync</button>' : '') + '</div>'
     + '<div class="maintenance-line"><span>AI usage · ' + esc(ai) + '</span>'
     + (_aiConfig && _aiConfig.endpoint ? '<button class="sec-action" onclick="openCostBreakdown()">View costs</button>' : '') + '</div>'

@@ -1,5 +1,6 @@
 // The workspace is private. The demo uses a separate, memory-only list.
-var songProjects = load('projects', []);
+var songProjects = window._syncCacheRetries?.has('projects')
+  ? JSON.parse(_syncCacheRetries.get('projects')) : load('projects', []);
 if (!validSongProjects(songProjects)) songProjects = [];
 var _demoProjects = [];
 var _projectId = '';

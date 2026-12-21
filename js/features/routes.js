@@ -122,6 +122,7 @@ function scrollContentToTop(smooth) {
 
 function syncNavState(view, isPublic) {
   document.body.classList.toggle('public-route', !!isPublic);
+  if (typeof renderSyncStatus === 'function') renderSyncStatus();
   document.querySelectorAll('.group-tab').forEach(function(tab) { tab.classList.remove('active'); });
   document.querySelectorAll('.mobile-tab').forEach(function(tab) { tab.classList.remove('active'); });
   if (isPublic) return;

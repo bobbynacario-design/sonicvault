@@ -4491,3 +4491,21 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
   #offline-storage{padding-inline:.7rem}
   #offline-storage .sec-action{min-height:44px;white-space:normal}
 }
+
+/* Cloud sync and the device's pending writes */
+#sync-status:enabled{cursor:pointer;min-height:32px}
+#sync-status:enabled:hover{text-decoration:underline}
+.sync-banner-btn[hidden],#sync-retry-all[hidden]{display:none}
+#sync-summary{line-height:1.6;font-weight:500}
+#sync-items{list-style:none;padding:0;margin:.75rem 0;max-height:42vh;overflow:auto;overscroll-behavior:contain}
+.sync-change{display:flex;align-items:center;justify-content:space-between;gap:.75rem;border-top:1px solid var(--rim2);padding:.85rem .1rem;line-height:1.5}
+.sync-change>div{min-width:0;overflow-wrap:anywhere}
+.sync-change .sec-action{flex:none}
+.sync-meta,.sync-problem{font-size:13px;color:var(--muted)}
+#modal-sync .sync-problem{color:var(--danger)}
+@media(max-width:640px){
+  #sync-status:enabled{min-height:40px;min-width:40px;font-size:10px;gap:.35rem}
+  .sync-banner{gap:.35rem}
+  .sync-banner-text{flex-basis:100%;text-align:center}
+  #modal-sync .sec-action{min-height:44px}
+}

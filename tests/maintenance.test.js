@@ -112,6 +112,7 @@ test('maintenance shows pending writes, AI costs, confirmed public links and fai
   const html=()=>v.nodes['maintenance-status'].innerHTML;
   assert.match(html(),/2 pending/);
   assert.match(html(),/retrySyncNow/);
+  assert.match(html(),/openSyncDetails/);
   assert.match(html(),/7 calls overall/);
   assert.match(html(),/3 live/);
   v.fbListShares=async()=>{throw Error('offline');};

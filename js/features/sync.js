@@ -2,6 +2,85 @@
 // diff that feeds it, and the banner that owns up to unsaved changes.
 
 var _offlineQueue = JSON.parse(localStorage.getItem('sv_offline_queue') || '{}');
+// Keep retry details separate so older versions can still drain this queue.
+// Store only timing, counts and a small set of reasons, never the server's text.
+var _syncDetails = Object.create(null);
+var _syncActive = new Map();
+var _syncLastSaved = 0;
+var _syncStorageError = false;
+var _syncCacheRetries = new Map();
+var _syncRenderPending = false;
+var _writeSeq = 0;
+var _queuedSeq = Object.create(null);
+var _retryTimer = null;
+
+try {
+  var savedSyncInfo = JSON.parse(localStorage.getItem('sv_sync_info') || '{}');
+  _syncLastSaved = Number(savedSyncInfo.lastSaved) || 0;
+  getPendingWriteKeys().forEach(function(key) {
+    var info = savedSyncInfo.entries && savedSyncInfo.entries[key];
+    if (info && typeof info === 'object') _syncDetails[key] = info;
+  });
+} catch (e) {}
+
+// The local library cache and the pending write log are separate. Either
+// can hit quota first. A failed cache write must still reach the cloud.
+function writeSyncCache(key, value) {
+  try {
+    localStorage.setItem('sv_' + key, value);
+    _syncCacheRetries.delete(key);
+  } catch (e) {
+    _syncCacheRetries.set(key, value);
+  }
+}
+
+function syncStorageProblem() {
+  return _syncStorageError || _syncCacheRetries.size > 0;
+}
+
+function persistSyncInfo() {
+  try {
+    localStorage.setItem('sv_sync_info', JSON.stringify({lastSaved:_syncLastSaved, entries:_syncDetails}));
+  } catch (e) {} // Optional history must not block the actual write.
+}
+
+function persistOfflineQueue() {
+  try {
+    localStorage.setItem('sv_offline_queue', JSON.stringify(_offlineQueue));
+    _syncStorageError = false;
+  } catch (e) {
+    _syncStorageError = true;
+    console.error('offline queue persist failed:', e);
+  }
+  persistSyncInfo();
+}
+
+function queueWrite(key, val, seq, batch) {
+  // The library edits objects in place. Keep an immutable snapshot of what
+  // this sequence is sending, even if the user edits it again mid-save.
+  _offlineQueue[key] = JSON.parse(JSON.stringify(val));
+  _queuedSeq[key] = seq;
+  _syncDetails[key] = { queuedAt:Date.now(), attempts:0 };
+  if (_syncCacheRetries.has(key)) _syncDetails[key].cachePending = true;
+  if (batch) { batch.push(key); return; }
+  persistOfflineQueue();
+  renderSyncBanner();
+}
+
+function confirmWrite(key, seq) {
+  if (_queuedSeq[key] !== seq) return;
+  delete _offlineQueue[key];
+  delete _queuedSeq[key];
+  delete _syncDetails[key];
+  _syncLastSaved = Date.now();
+  persistOfflineQueue();
+  if (!getPendingWriteKeys().length && _retryTimer) {
+    clearTimeout(_retryTimer);
+    _retryTimer = null;
+  }
+  renderSyncBanner();
+}
+
 // Older demo sessions queued a full playlist replacement on sign-in.
 // Discard only unmistakable demo-only writes. Never replace an owner's
 // cloud playlists with an empty list or touch mixed/private queues.
@@ -12,6 +91,7 @@ var _offlineQueue = JSON.parse(localStorage.getItem('sv_offline_queue') || '{}')
       pl.trackIds.every(function(id) { return /^demo-cover-[0-7]$/.test(id); });
   })) return;
   delete _offlineQueue.playlists;
+  delete _syncDetails.playlists;
   persistOfflineQueue();
   if (JSON.stringify(playlists) === JSON.stringify(pending)) {
     playlists = window.playlists = [];
@@ -26,11 +106,12 @@ var _offlineQueue = JSON.parse(localStorage.getItem('sv_offline_queue') || '{}')
   var legacy = _offlineQueue.tracks;
   if (!Array.isArray(legacy)) return;
   delete _offlineQueue.tracks;
+  delete _syncDetails.tracks;
   legacy.forEach(function(track) {
     if (!track || !track.id) return;
     _offlineQueue['track:' + track.id] = { kind: 'track', op: 'set', id: track.id, value: track };
   });
-  try { localStorage.setItem('sv_offline_queue', JSON.stringify(_offlineQueue)); } catch (e) {}
+  persistOfflineQueue();
 })();
 // Track writes queued by the first lyric-sync build carry lyric timings in
 // a shape Firestore rejects (see packLyricSync), so they failed on every
@@ -45,20 +126,28 @@ var _offlineQueue = JSON.parse(localStorage.getItem('sv_offline_queue') || '{}')
     changed = true;
   });
   if (changed) {
-    try { localStorage.setItem('sv_offline_queue', JSON.stringify(_offlineQueue)); } catch (e) {}
+    persistOfflineQueue();
   }
 })();
+// Recover a cache write that failed before a reload. The pending snapshot
+// is the latest edit, even when the old cache still contains a valid value.
+['settings','playlists','projects'].forEach(function(key) {
+  if (!_syncDetails[key]?.cachePending || !_offlineQueue[key]) return;
+  var snapshot = JSON.stringify(_offlineQueue[key]);
+  writeSyncCache(key, snapshot);
+  if (key === 'playlists') applyVaultPlaylists(JSON.parse(snapshot));
+  if (key === 'settings') window.appSettings = JSON.parse(snapshot);
+});
+
 var _isOnline = navigator.onLine;
 
 window.addEventListener('online', function() {
   _isOnline = true;
   flushOfflineQueue();
-  updateOnlineStatus();
   renderSyncBanner();
 });
 window.addEventListener('offline', function() {
   _isOnline = false;
-  updateOnlineStatus();
   renderSyncBanner();
 });
 
@@ -67,32 +156,7 @@ window.addEventListener('offline', function() {
 function renderSyncBanner() {
   if (typeof renderImportSync === 'function') renderImportSync();
   if (typeof renderMaintenanceStatus === 'function') renderMaintenanceStatus();
-  var el = document.getElementById('sync-banner');
-  if (!el) return;
-  var count = getPendingWriteKeys().length;
-  if (!count) {
-    el.hidden = true;
-    syncBannerHeightVar();
-    return;
-  }
-  var textEl = el.querySelector('.sync-banner-text');
-  var btn = el.querySelector('.sync-banner-btn');
-  var label = count + (count !== 1 ? ' changes' : ' change') + ' not saved to the cloud';
-  if (!_isOnline) {
-    textEl.textContent = label + ' · offline';
-    btn.textContent = 'Retry now';
-    btn.onclick = retrySyncNow;
-  } else if (!window.fbOwnerUser) {
-    textEl.textContent = label + ' · sign in to sync';
-    btn.textContent = 'Sign in';
-    btn.onclick = function() { toggleOwnerAuth(); };
-  } else {
-    textEl.textContent = label;
-    btn.textContent = 'Retry now';
-    btn.onclick = retrySyncNow;
-  }
-  el.hidden = false;
-  syncBannerHeightVar();
+  if (typeof renderSyncStatus === 'function') renderSyncStatus();
 }
 
 // The banner wraps to more lines as the viewport narrows, so its height has to
@@ -104,44 +168,6 @@ function syncBannerHeightVar() {
   // Fractional height: offsetHeight rounds, which left the shell a pixel off.
   var h = el.hidden ? 0 : el.getBoundingClientRect().height;
   document.documentElement.style.setProperty('--sync-banner-h', h + 'px');
-}
-
-function updateOnlineStatus() {
-  if (_isOnline || !window.setSyncStatus) return;
-  window.setSyncStatus('offline', 'Local only');
-}
-
-// The queue is a write-ahead log, not just an offline buffer. Every write
-// enters it and only leaves once the server confirms that exact write, so a
-// failure online -- permission denied, the 1MiB document ceiling, a dropped
-// request -- is retried instead of vanishing with a status pill for company.
-var _writeSeq = 0;
-var _queuedSeq = {};   // key -> seq of the value currently sitting in the queue
-var _retryTimer = null;
-
-function persistOfflineQueue() {
-  try {
-    localStorage.setItem('sv_offline_queue', JSON.stringify(_offlineQueue));
-  } catch (e) {
-    console.error('offline queue persist failed:', e);
-  }
-}
-
-function queueWrite(key, val, seq) {
-  _offlineQueue[key] = val;
-  _queuedSeq[key] = seq;
-  persistOfflineQueue();
-  renderSyncBanner();
-}
-
-// Only clear the entry if it is still the write we just confirmed. A newer
-// save for the same key while this one was in flight must stay queued.
-function confirmWrite(key, seq) {
-  if (_queuedSeq[key] !== seq) return;
-  delete _offlineQueue[key];
-  delete _queuedSeq[key];
-  persistOfflineQueue();
-  renderSyncBanner();
 }
 
 function getPendingWriteKeys() {
@@ -170,12 +196,8 @@ function hasPendingTrackWrite(id) {
 function queueTrackOp(op, id, track, batch) {
   var key = trackQueueKey(id);
   var seq = ++_writeSeq;
-  _queuedSeq[key] = seq;
-  _offlineQueue[key] = { kind: 'track', op: op, id: id, value: op === 'set' ? stripAudioData(track) : null };
-  if (batch) { batch.push(key); return; }
-  persistOfflineQueue();
-  renderSyncBanner();
-  pushQueued(key, _offlineQueue[key], seq);
+  queueWrite(key, { kind:'track', op:op, id:id, value:op === 'set' ? stripAudioData(track) : null }, seq, batch);
+  if (!batch) pushQueued(key, _offlineQueue[key], seq);
 }
 
 // Diff the live array against server-confirmed state: writes for anything
@@ -235,63 +257,116 @@ window.svApplyRemoteTracks = function(remoteList) {
   invalidateFilterCache();
 };
 
-function pushQueued(key, entry, seq) {
-  if (!_isOnline) { scheduleRetry(); return; }
-  var promise;
-  if (entry && entry.kind === 'track') {
-    if (!window.fbSaveTrack || !window.fbDeleteTrack) { scheduleRetry(); return; }
-    promise = entry.op === 'delete' ? window.fbDeleteTrack(entry.id) : window.fbSaveTrack(entry.value);
-  } else {
-    if (!window.fbSave) { scheduleRetry(); return; }
-    promise = window.fbSave(key, entry);
-  }
-  promise.then(function(ok) {
-    if (!ok) { scheduleRetry(); return; }
-    if (_queuedSeq[key] !== seq) return;
-    if (entry && entry.kind === 'track') {
-      if (entry.op === 'delete') delete _trackShadow[entry.id];
-      else _trackShadow[entry.id] = trackFingerprint(entry.value);
-    }
-    confirmWrite(key, seq);
-  }).catch(function(err) {
-    console.error('write rejected:', err);
-    scheduleRetry();
+function syncOwnerReady() {
+  return !!window.fbOwnerUser && (typeof isVaultOwnerEmail !== 'function' || isVaultOwnerEmail(window.fbOwnerUser.email));
+}
+
+function syncPrivateView() {
+  if (window._coverDemoActive || window._routeState && _routeState.mode !== 'app') return false;
+  if (syncOwnerReady()) return true;
+  try {
+    return !_isOnline && window._signInAuth === 'unknown' && localStorage.getItem('sv_owner_hint') === '1';
+  } catch (e) { return false; }
+}
+
+function resetSyncSession() {
+  if (_retryTimer) clearTimeout(_retryTimer);
+  _retryTimer = null;
+  _syncActive.clear();
+  if (typeof closeSyncDetails === 'function') closeSyncDetails();
+}
+
+function syncFailureCode(error) {
+  var code = String(error && error.code || '').replace(/^firestore\//, '');
+  if (/too large|maximum (?:allowed )?size|longer than .* bytes/i.test(String(error && error.message))) return 'size';
+  if (['unauthenticated','permission-denied','resource-exhausted','invalid-argument','unavailable','deadline-exceeded'].includes(code)) return code;
+  return 'unknown';
+}
+
+// Multiple saves may settle together. Refresh the banner once per turn.
+function scheduleSyncRender() {
+  if (_syncRenderPending) return;
+  _syncRenderPending = true;
+  Promise.resolve().then(function() {
+    _syncRenderPending = false;
+    renderSyncBanner();
   });
 }
 
-function pushWrite(key, val, seq) {
-  pushQueued(key, val, seq);
+// Only one request per key. A newer edit replaces the queued snapshot and
+// follows the active write immediately, regardless of that write's outcome.
+async function pushQueued(key, entry, seq) {
+  if (_syncActive.has(key) || !window.svHasPendingWrite(key)) return;
+  if (!_isOnline || !syncOwnerReady() || window._coverDemoActive) return;
+  var track = entry && entry.kind === 'track';
+  var send = track ? (entry.op === 'delete' ? window.fbDeleteTrack : window.fbSaveTrack) : window.fbSave;
+  if (!send) { scheduleRetry(); return; }
+  var attempt = { seq:seq };
+  _syncActive.set(key, attempt);
+  var info = _syncDetails[key] || (_syncDetails[key] = {});
+  info.attempts = (Number(info.attempts) || 0) + 1;
+  info.attemptedAt = Date.now();
+  scheduleSyncRender();
+  var ok = false, reason = 'unknown';
+  try {
+    ok = track ? await send(entry.op === 'delete' ? entry.id : entry.value) : await send(key, entry);
+  } catch (error) {
+    reason = syncFailureCode(error);
+  }
+  if (_syncActive.get(key) !== attempt) return;
+  _syncActive.delete(key);
+  if (_queuedSeq[key] !== seq) {
+    return pushQueued(key, _offlineQueue[key], _queuedSeq[key]);
+  }
+  if (!ok) {
+    info.reason = reason;
+    persistSyncInfo();
+    scheduleRetry();
+    scheduleSyncRender();
+    return;
+  }
+  if (track) {
+    if (entry.op === 'delete') delete _trackShadow[entry.id];
+    else _trackShadow[entry.id] = trackFingerprint(entry.value);
+  }
+  confirmWrite(key, seq);
 }
 
-function flushOfflineQueue() {
-  var keys = getPendingWriteKeys();
-  if (!keys.length) return;
-  if (!_isOnline || !window.fbSave) { scheduleRetry(); return; }
-  keys.forEach(function(k) {
-    var seq = _queuedSeq[k];
-    if (seq == null) { seq = ++_writeSeq; _queuedSeq[k] = seq; }
-    pushQueued(k, _offlineQueue[k], seq);
+function flushOfflineQueue(onlyKey) {
+  if (!_isOnline || !syncOwnerReady() || window._coverDemoActive) return;
+  var keys = onlyKey == null ? getPendingWriteKeys() : [onlyKey];
+  keys.forEach(function(key) {
+    if (!window.svHasPendingWrite(key) || _syncActive.has(key)) return;
+    if (_queuedSeq[key] == null) _queuedSeq[key] = ++_writeSeq;
+    pushQueued(key, _offlineQueue[key], _queuedSeq[key]);
   });
 }
 
 function scheduleRetry() {
-  if (_retryTimer || !getPendingWriteKeys().length) return;
+  if (_retryTimer || !_isOnline || !syncOwnerReady() || !getPendingWriteKeys().length) return;
   _retryTimer = setTimeout(function() {
     _retryTimer = null;
-    if (getPendingWriteKeys().length) flushOfflineQueue();
+    flushOfflineQueue();
   }, 30000);
 }
 
-function retrySyncNow() {
-  if (_retryTimer) { clearTimeout(_retryTimer); _retryTimer = null; }
-  flushOfflineQueue();
+function retrySyncNow(key) {
+  if (typeof key !== 'string') key = null;
+  if (key == null && _retryTimer) { clearTimeout(_retryTimer); _retryTimer = null; }
+  _syncCacheRetries.forEach(function(value, cacheKey) {
+    if (key != null && key !== cacheKey) return;
+    writeSyncCache(cacheKey, value);
+    if (!_syncCacheRetries.has(cacheKey) && _syncDetails[cacheKey]) delete _syncDetails[cacheKey].cachePending;
+  });
+  if (_syncStorageError) persistOfflineQueue();
+  flushOfflineQueue(key);
+  renderSyncBanner();
 }
-// Sign-in happens in the module script; it drains anything queued from a
-// signed-out session or a previous visit.
+
 window.svFlushQueue = function() { retrySyncNow(); };
 
 function save(key, val) {
-  localStorage.setItem('sv_' + key, JSON.stringify(val));
+  writeSyncCache(key, JSON.stringify(val));
   var cleanVal = val;
   if (key === 'tracks' && Array.isArray(val)) {
     cleanVal = val.map(function(t) {
@@ -308,5 +383,5 @@ function save(key, val) {
   }
   var seq = ++_writeSeq;
   queueWrite(key, cleanVal, seq);
-  pushWrite(key, cleanVal, seq);
+  pushQueued(key, _offlineQueue[key], seq);
 }

@@ -66,21 +66,9 @@ function getPublicPath(kind) {
 }
 
 function setSyncStatus(status, msg) {
-  var el = document.getElementById('sync-status');
-  if (!el) return;
-  var dots = {
-    syncing: 'LIVE',
-    ok: 'SYNC',
-    error: 'ERR',
-    offline: 'OFF'
-  };
-  var key = dots[status] ? status : 'offline';
-  el.textContent = dots[key] + ' ' + msg;
-  el.classList.remove('sync-syncing', 'sync-ok', 'sync-error', 'sync-offline');
-  el.classList.add('sync-' + key);
-  el.style.color = '';
+  window.svSyncSignal = { status:status, message:msg };
+  if (window.renderSyncPill) window.renderSyncPill();
 }
-// updateOnlineStatus() in js/features/sync.js needs this.
 window.setSyncStatus = setSyncStatus;
 
 // Reports success so save() can keep the write queued until the server has
@@ -94,7 +82,7 @@ async function fbSave(key, data) {
   } catch (e) {
     setSyncStatus('error', 'Save failed');
     console.error('fbSave error:', e);
-    return false;
+    throw e;
   }
 }
 
@@ -120,7 +108,7 @@ async function fbSaveTrack(track) {
   } catch (e) {
     setSyncStatus('error', 'Save failed');
     console.error('fbSaveTrack error:', e);
-    return false;
+    throw e;
   }
 }
 
@@ -133,7 +121,7 @@ async function fbDeleteTrack(id) {
   } catch (e) {
     setSyncStatus('error', 'Save failed');
     console.error('fbDeleteTrack error:', e);
-    return false;
+    throw e;
   }
 }
 
@@ -425,6 +413,7 @@ onAuthStateChanged(auth, function(user) {
   // of silently signing the phantom session out.
   var ownerCandidate = !!(user && user.email);
   if (window.fbOwnerUser && (!ownerCandidate || window.fbOwnerUser.uid !== user.uid)) window.resetImportSession();
+  if (window.resetSyncSession && (!ownerCandidate || window.fbOwnerUser?.uid !== user.uid)) window.resetSyncSession();
   window.fbOwnerUser = ownerCandidate ? { email:user.email, uid:user.uid || '' } : null;
   if (window.resetOfflineStorage) window.resetOfflineStorage();
   if (window.resetMaintenance) window.resetMaintenance();
