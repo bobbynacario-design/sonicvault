@@ -69,10 +69,11 @@ function closeModal(id) {
   if (id === 'modal-takes') onTakesListClosed();
   var returnTo = _modalReturnFocus[id];
   delete _modalReturnFocus[id];
-  if (returnTo && returnTo.focus && document.contains(returnTo)) {
-    returnTo.focus();
-    return;
-  }
+  var returned = !!(returnTo && returnTo.focus && document.contains(returnTo));
+  if (returned) returnTo.focus();
+  // The cover and edit dialogs change what a release page shows.
+  if (_activeView === 'release') renderReleasePage();
+  if (returned) return;
   // The opener is often gone by now: acting in a dialog (adding a track,
   // saving an edit) re-renders the grid that contained the button that
   // opened it. Land on the current view's nav tab rather than dropping

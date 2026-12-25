@@ -90,11 +90,16 @@ function mergeDayMaps(a, b) {
 }
 
 // What the kept copy carries once its duplicate goes: both play counts and
-// day maps added together, every karaoke take, and lyrics or a prompt the
-// kept one lacked. null fields are to be removed.
+// day maps added together, every karaoke take, lyrics, a prompt or a release
+// the kept one lacked, and the cover chosen last. null fields are to be
+// removed.
 function mergedTrackFields(keep, drop) {
   var takes = (Array.isArray(keep.takes) ? keep.takes : []).concat(Array.isArray(drop.takes) ? drop.takes : []);
+  var cover = songCoverURL(drop) && songCoverAt(drop) > songCoverAt(keep) ? drop : keep;
   return {
+    release:keep.release || drop.release || null,
+    coverURL:cover.coverURL || null,
+    coverAt:cover.coverAt || null,
     plays:Number(keep.plays || 0) + Number(drop.plays || 0),
     playDays:mergeDayMaps(keep.playDays, drop.playDays),
     skipDays:mergeDayMaps(keep.skipDays, drop.skipDays),

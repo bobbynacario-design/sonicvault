@@ -126,6 +126,7 @@ function syncNavState(view, isPublic) {
   document.querySelectorAll('.group-tab').forEach(function(tab) { tab.classList.remove('active'); });
   document.querySelectorAll('.mobile-tab').forEach(function(tab) { tab.classList.remove('active'); });
   if (isPublic) return;
+  if (view === 'release') view = 'insights';   // a song's release page belongs to it
   var navTab = document.getElementById('gtab-' + view);
   if (navTab) navTab.classList.add('active');
   var mobileTab = document.getElementById('mob-' + view);
@@ -156,6 +157,7 @@ function switchView(view) {
   if (view === 'upload') renderPendingPreview();
   if (view === 'upload' && typeof renderAICostSummary === 'function') renderAICostSummary();
   if (view === 'insights') renderInsights();
+  if (view === 'release') renderReleasePage();
   updatePageChrome(null, _currentTrack || null);
   if (!skipRoute) scrollContentToTop(true);
 }

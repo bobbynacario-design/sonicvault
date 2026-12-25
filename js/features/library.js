@@ -327,7 +327,7 @@ function buildTrackCard(track) {
     +             '<div class="card-menu" id="menu-' + esc(track.id) + '" role="menu" aria-label="Track actions">' + queueMenuItems(track)
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();cycleTrackCover(' + jsq(track.id) + ')">Change cover</button>'
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openEditTrack(' + jsq(track.id) + ')">Edit details</button>'
-    +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();addToSongProject(&quot;take&quot;,' + jsq(track.id) + ')">Add to project</button>'
+    +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();addToSongProject(&quot;take&quot;,' + jsq(track.id) + ')">Add to project</button>' + releaseMenuItem(track)
     +               (track.shared
                       ? '<button role="menuitem" class="is-shared" onclick="event.stopPropagation();closeAllCardMenus();unshareTrack(' + jsq(track.id) + ')">Revoke public link</button>'
                       : '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();shareTrack(' + jsq(track.id) + ')">Share&hellip;</button>')
@@ -473,7 +473,7 @@ function buildTrackRow(track, index) {
     +         '<button role="menuitem" class="menu-notes" onclick="event.stopPropagation();closeAllCardMenus();toggleExpand(' + jsq(track.id) + ')">Notes</button>'
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();cycleTrackCover(' + jsq(track.id) + ')">Change cover</button>'
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openEditTrack(' + jsq(track.id) + ')">Edit details</button>'
-    +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();addToSongProject(&quot;take&quot;,' + jsq(track.id) + ')">Add to project</button>'
+    +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();addToSongProject(&quot;take&quot;,' + jsq(track.id) + ')">Add to project</button>' + releaseMenuItem(track)
     +         (track.shared
                 ? '<button role="menuitem" class="is-shared" onclick="event.stopPropagation();closeAllCardMenus();unshareTrack(' + jsq(track.id) + ')">Revoke public link</button>'
                 : '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();shareTrack(' + jsq(track.id) + ')">Share&hellip;</button>')

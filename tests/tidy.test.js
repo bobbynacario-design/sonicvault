@@ -63,6 +63,18 @@ test("a merge adds plays and days together and keeps every karaoke take", () => 
   assert.equal(bare.lyrics, "mine");
 });
 
+test("a merge keeps a release and the cover chosen last, whichever copy had them", () => {
+  const cover = (name, at) => ({ coverURL: "https://res.cloudinary.com/dtw4em0ob/image/upload/v1/sonicvault-bob/audio/" + name + ".jpg", coverAt: at });
+  const release = { started: 1, day: "2027-01-22" };
+  const merged = g.mergedTrackFields(cover("old", 5), { release, ...cover("new", 9) });
+  assert.equal(merged.release, release);
+  assert.equal(merged.coverURL, cover("new").coverURL);
+  assert.equal(merged.coverAt, 9);
+  assert.equal(g.mergedTrackFields(cover("mine", 9), cover("theirs", 5)).coverAt, 9);
+  const none = g.mergedTrackFields({}, {});
+  assert.deepEqual([none.release, none.coverURL, none.coverAt], [null, null, null]);
+});
+
 test("a better take is suggested only when the evidence points away from the one standing for the song", () => {
   const take = (id, plays, extra) => Object.assign({ id, title: "S", plays, lyrics: SHEET("s"), playDays: { "2026-10-01": plays } }, extra);
   const noCheck = () => null;

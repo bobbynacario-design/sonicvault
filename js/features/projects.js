@@ -245,7 +245,7 @@ function projectReleaseHTML(p, state) {
   var id = JSON.stringify(master.id);
   var checks = state.audit;
   return head + (!p.published && !_coverDemoActive ? projectButton('Edit details', 'openEditTrack(' + id + ')')
-    + (checks.status !== 'blocked' ? projectButton('Cover artwork', 'openReleaseCover(' + id + ')') : '') : '')
+    + (checks.status !== 'blocked' ? projectButton('Cover artwork', 'openReleaseCover(' + id + ')') + projectButton('Release page', 'openReleasePage(' + id + ')') : '') : '')
     + '</div><details class="project-draft"' + (checks.status === 'blocked' ? ' open' : '') + '><summary>Vault release checks · ' + esc(checks.status) + '</summary>'
     + '<ul class="release-items">' + checks.items.map(function(row) {
       return '<li class="release-item is-' + attr(row.level) + '">' + esc(RELEASE_LEVEL_LABELS[row.level] + row.text) + '</li>';

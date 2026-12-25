@@ -4297,9 +4297,58 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
 .release-item.is-block,.release-item.is-check,.release-item.is-fix{color:var(--text)}
 .release-card .tidy-actions a.sec-action{display:inline-flex;align-items:center;text-decoration:none}
 .release-card .tidy-actions:empty{display:none}
-.release-steps{max-width:640px;margin:.6rem 0 0;padding-left:1.1rem;font-size:13px;line-height:1.6;color:var(--muted)}
-.release-steps li+li{margin-top:.2rem}
+.release-foot{margin-top:1.4rem}
 .release-foot a{color:var(--text)}
+/* The browser's own date and tick controls, drawn for the theme. */
+.release-plan,.release-page{color-scheme:dark}
+body.light .release-plan,body.light .release-page{color-scheme:light}
+/* A song's release page (js/features/release-page.js) */
+.release-page{display:grid;gap:1.8rem;max-width:860px}
+.release-page a.sec-action{display:inline-flex;align-items:center;text-decoration:none}
+.rp-top{display:grid;grid-template-columns:200px minmax(0,1fr);gap:1.6rem;align-items:center}
+.rp-top .cover-art{width:100%;height:auto;min-height:0;aspect-ratio:1}
+.rp-about{min-width:0}
+.rp-about h1{overflow-wrap:anywhere;outline:none}
+.rp-about .section-sub{margin-top:.4rem}
+.rp-stage{margin-top:1rem;font-weight:600;font-size:16px}
+.rp-bar{height:6px;max-width:420px;margin-top:.6rem;border-radius:99px;background:var(--surface-hover);overflow:hidden}
+.rp-bar span{display:block;height:100%;border-radius:99px;background:var(--success);transition:width .3s ease}
+.rp-next{margin-top:.5rem;font-size:13px;color:var(--muted)}
+.rp-step{display:grid;grid-template-columns:1.5rem minmax(0,1fr);gap:.9rem;padding:1.1rem 0;border-top:1px solid var(--rim2)}
+.rp-group .week-label{margin:0 0 .8rem}
+.rp-mark{width:1.35rem;height:1.35rem;border:2px solid var(--muted2);border-radius:50%}
+.rp-step.is-done .rp-mark{border-color:var(--success);background:var(--success);position:relative}
+.rp-step.is-done .rp-mark::after{content:'';position:absolute;left:.34rem;top:.13rem;width:.32rem;height:.62rem;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.rp-step h3{margin:0;font-size:16px;font-weight:600;line-height:1.35rem}
+.rp-optional{margin-left:.3rem;font-size:12px;font-weight:400;color:var(--muted)}
+.rp-step p{max-width:620px;margin:.45rem 0 0;font-size:14px;line-height:1.6;color:var(--muted)}
+.rp-step .week-note{font-size:12.5px}
+.rp-step p.rp-warn{color:var(--text);padding-left:.8rem;border-left:3px solid var(--amber)}
+.rp-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin-top:.8rem}
+.rp-tick{display:inline-flex;align-items:center;gap:.6rem;min-height:40px;font-size:14px;color:var(--text);cursor:pointer}
+.rp-tick input{flex:none;width:20px;height:20px;accent-color:var(--accent-dynamic)}
+.release-page .release-items{margin:.6rem 0 0;gap:.55rem;font-size:14px}
+.release-page .release-items .rp-tick{display:flex;width:max-content}
+.release-page .release-items .sec-action{display:block;margin-top:.45rem}
+.rp-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem 1.6rem;margin-top:1rem}
+.rp-field{min-width:0}
+.rp-value{display:flex;align-items:center;gap:.5rem;min-height:44px;margin-top:.35rem}
+.rp-value>strong,.rp-value>.form-input{flex:1;min-width:0;overflow-wrap:anywhere}
+.rp-value .sec-action{flex:none}
+.rp-day{max-width:220px;margin-top:.7rem}
+.rp-ai{margin-top:1.3rem}
+.rp-ai dl{display:grid;gap:.3rem;margin:.5rem 0 0;font-size:14px}
+.rp-ai dl div{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:.6rem}
+.rp-ai dt{color:var(--muted)}
+.rp-ai dd{margin:0}
+.rp-foot{border-top:1px solid var(--rim2);padding-top:1.2rem}
+@media (max-width:640px){
+  .rp-top{grid-template-columns:96px minmax(0,1fr);gap:1rem;align-items:start}
+  .rp-stage{margin-top:.7rem}
+  .rp-fields{grid-template-columns:minmax(0,1fr)}
+  .rp-step{grid-template-columns:1.35rem minmax(0,1fr);gap:.75rem}
+  .release-page .sec-action,.rp-tick{min-height:44px}
+}
 .release-cover-modal{max-width:940px}
 .release-cover-body{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:1.4rem;align-items:start;margin-top:1.1rem}
 .release-cover-view{position:sticky;top:0;min-width:0}
