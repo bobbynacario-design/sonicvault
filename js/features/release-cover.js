@@ -1,25 +1,34 @@
 // Release covers, from the Ready for Spotify card (js/data/release-cover.js):
-// a 3000 x 3000 JPEG, the size distributors ask for. The AI worker's
-// /release-cover paints the picture (FLUX.2 [klein] 9B, 1536 x 1536); this
-// scales it up and sets the title and artist on it, so they are spelt
-// exactly as the release. Before there is a picture, the song's own colours
-// stand in, so the words can be laid out first. What the picture shows is
-// written by Claude from the song's lyrics and About me (/cover-scene), the
-// first time a song's cover is opened. A picture of the songwriter's own --
-// one made in Suno, a photo -- can take the painted one's place.
+// a 3000 x 3000 JPEG, the size distributors ask for. Claude reads the lyrics
+// and About me and gives four different ideas for the picture
+// (/cover-scene); the AI worker's /release-cover paints them, together or
+// one at a time (FLUX.2 [klein], 1536 x 1536). This scales the chosen one up
+// and sets the title and artist on it, so they are spelt exactly as the
+// release. Before there is a picture, the song's own colours stand in, so
+// the words can be laid out first. A picture of the songwriter's own -- one
+// made in Suno, a photo -- can take a painted one's place.
 //
-// The last picture of each song is kept on this device (Cache Storage
-// sv-covers-v1, which sw.js keeps) with what made it (localStorage
-// sv_release_covers), so reopening shows it again without paying twice.
-// "Use as song cover" copies the finished canvas into the artwork store
-// for the library and player; later draft edits leave that choice intact.
+// A song's pictures are kept on this device (Cache Storage sv-covers-v1,
+// which sw.js keeps) with what made them (localStorage sv_release_covers),
+// the last dozen, so none is lost by trying another and reopening shows
+// them without paying twice. "Use as song cover" copies the finished canvas
+// into the artwork store for the library and player; later draft edits
+// leave that choice intact.
 
 var RELEASE_COVER_PX = 3000;
 var RELEASE_COVER_CACHE = 'sv-covers-v1';
 var RELEASE_COVER_META_KEY = 'sv_release_covers';
-var _releaseCover = { id:'', image:null, busy:false, note:'', error:false, sceneBusy:false, sceneNote:'' };
+var RELEASE_COVER_FONTS = 'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Fraunces:opsz,wght@36,500;36,700&display=swap';
+var _releaseCover = newReleaseCoverState('');
 var RELEASE_COVER_MAX_FILE = 25 * 1024 * 1024;
 var _releaseCoverDrawTimer = null;
+var _releaseCoverFonts = null;
+
+// What the open dialog holds: the picture on the canvas and its crop, the
+// ideas and which is picked, the pictures kept, and an object URL for each.
+function newReleaseCoverState(id) {
+  return { id:id, image:null, crop:null, own:false, busy:false, note:'', error:false, sceneBusy:false, sceneNote:'', ideas:[], idea:0, pictures:[], chosen:null, urls:{} };
+}
 
 function readReleaseCoverMeta() {
   try {
@@ -36,8 +45,8 @@ function saveReleaseCoverMeta(id, fields) {
   try { localStorage.setItem(RELEASE_COVER_META_KEY, JSON.stringify(map)); } catch (e) {}
 }
 
-function releaseCoverKey(id) {
-  return './__covers/' + encodeURIComponent(id);
+function releaseCoverKey(id, key) {
+  return './__covers/' + encodeURIComponent(id) + (key ? '/' + encodeURIComponent(key) : '');
 }
 
 function releaseArtistName() {
@@ -72,346 +81,565 @@ function blobToImage(blob) {
   });
 }
 
+function releaseCoverSelect(name, label, options, value, onchange) {
+  return '<div class="form-group"><label class="form-label" for="rc-' + name + '">' + label + '</label>'
+    + '<select class="form-input" id="rc-' + name + '" onchange="' + onchange + '">' + options.map(function(option) {
+      return '<option value="' + attr(option.id) + '"' + (option.id === value ? ' selected' : '') + '>' + esc(option.label) + '</option>';
+    }).join('') + '</select></div>';
+}
+
 async function openReleaseCover(id) {
   var track = getVaultTrack(id);
   if (!track) return;
   var meta = readReleaseCoverMeta()[id] || {};
-  _releaseCover = { id:id, image:null, busy:false, note:'', error:false, sceneBusy:false, sceneNote:'' };
+  releaseCoverURLs(_releaseCover);
+  _releaseCover = newReleaseCoverState(id);
+  _releaseCover.ideas = normalizeCoverIdeas(meta.ideas);
+  _releaseCover.idea = Math.max(0, Math.min(Number(meta.idea) || 0, _releaseCover.ideas.length - 1));
+  _releaseCover.pictures = coverPictures(meta);
   var canWrite = hasLyrics(track) && !!(_aiConfig && _aiConfig.endpoint);
+  var idea = _releaseCover.ideas[_releaseCover.idea];
   var title = meta.title || releaseCheck(track, {}).title || track.title || '';
   var artist = releaseArtistName();
   var summary = getTrackSummary(track);
   document.getElementById('release-cover-song').textContent = track.title || 'Untitled';
   document.getElementById('release-cover-side').innerHTML = ''
+    + (canWrite ? '<div class="form-group"><div class="form-label" id="rc-ideas-label">Ideas from the lyrics</div>'
+      + '<div class="release-cover-ideas" id="rc-ideas" role="group" aria-labelledby="rc-ideas-label"></div>'
+      + '<div class="release-cover-scene-row"><button type="button" class="sec-action" id="rc-scene-write" onclick="writeReleaseCoverIdeas()"></button>'
+      + '<span class="week-note" id="rc-scene-note" aria-live="polite"></span></div></div>' : '')
     + '<div class="form-group"><label class="form-label" for="rc-scene">What the picture shows</label>'
-    + '<textarea class="form-input" id="rc-scene" rows="4" maxlength="600">' + esc(meta.scene || releaseCoverScene(track)) + '</textarea>'
-    + (canWrite ? '<div class="release-cover-scene-row"><button type="button" class="sec-action" id="rc-scene-write" onclick="writeReleaseCoverScene()">Write it from the lyrics</button>'
-      + '<span class="week-note" id="rc-scene-note" aria-live="polite"></span></div>' : '')
-    + (summary ? '<p class="week-note">What the song is about, by Claude: ' + esc(summary) + '</p>' : '') + '</div>'
-    + '<div class="form-group"><label class="form-label" for="rc-look">Look</label>'
-    + '<select class="form-input" id="rc-look">' + COVER_LOOKS.map(function(look) {
-      return '<option value="' + attr(look.id) + '"' + (look.id === (meta.look || 'painting') ? ' selected' : '') + '>' + esc(look.label) + '</option>';
-    }).join('') + '</select></div>'
-    + '<div class="release-cover-actions"><button type="button" class="sec-action primary" id="rc-make" onclick="makeReleaseCoverPicture()">Make the picture</button>'
-    +   '<button type="button" class="sec-action" onclick="releaseCoverField(\'file\').click()">Use my own picture</button>'
+    + '<textarea class="form-input" id="rc-scene" rows="4" maxlength="600" oninput="editReleaseCoverIdea()">' + esc(idea ? idea.scene : meta.scene || releaseCoverScene(track)) + '</textarea>'
+    + (summary && !canWrite ? '<p class="week-note">What the song is about, by Claude: ' + esc(summary) + '</p>' : '') + '</div>'
+    + '<div class="release-cover-pair">' + releaseCoverSelect('look', 'Look', COVER_LOOKS, idea ? idea.look : meta.look || 'painting', 'editReleaseCoverIdea()')
+    + '<div class="form-group"><label class="form-label" for="rc-colours">Colours</label>'
+    + '<input class="form-input" id="rc-colours" maxlength="160" placeholder="Left to the painter" value="' + attr(idea ? idea.colours : meta.colours || '') + '" oninput="editReleaseCoverIdea()"></div></div>'
+    + '<div class="release-cover-actions"><button type="button" class="sec-action primary" id="rc-make-all" onclick="makeReleaseCoverPictures()" hidden></button>'
+    +   '<button type="button" class="sec-action" id="rc-make" onclick="makeReleaseCoverPicture()"></button>'
+    +   '<button type="button" class="sec-action" id="rc-fine" onclick="makeReleaseCoverPicture(true)">Paint it finer</button>'
+    +   '<button type="button" class="sec-action" id="rc-own" onclick="releaseCoverField(\'file\').click()">Use my own picture</button>'
     +   '<input type="file" id="rc-file" accept="image/*" hidden onchange="useOwnReleaseCoverPicture(this.files && this.files[0]); this.value = \'\'"></div>'
-    + '<div class="form-group"><label class="form-label" for="rc-text">Words on the cover</label>'
-    + '<select class="form-input" id="rc-text" onchange="scheduleReleaseCoverDraw()">' + COVER_TEXT_MODES.map(function(mode) {
-      return '<option value="' + attr(mode.id) + '"' + (mode.id === (meta.text || (artist ? 'both' : 'title')) ? ' selected' : '') + '>' + esc(mode.label) + '</option>';
-    }).join('') + '</select>'
-    + '<p class="week-note">Distributors allow only the release’s title and artist name on a cover: no handles, links or logos.</p></div>'
-    + '<div class="form-group"><label class="form-label" for="rc-place">Where the words go</label>'
-    + '<select class="form-input" id="rc-place" onchange="scheduleReleaseCoverDraw()">' + COVER_PLACES.map(function(place) {
-      return '<option value="' + attr(place.id) + '"' + (place.id === (meta.place || 'bottom') ? ' selected' : '') + '>' + esc(place.label) + '</option>';
-    }).join('') + '</select>'
-    + '<p class="week-note">At the top when the picture’s subject stands low down. The words take dark or light ink from the picture behind them.</p></div>'
+    + '<p class="week-note" id="rc-note" aria-live="polite"></p>'
+    + '<div class="release-cover-pair">'
+    +   releaseCoverSelect('lettering', 'Lettering', COVER_LETTERING, releaseCoverLettering(track, meta), 'pickReleaseCoverLettering()')
+    +   releaseCoverSelect('size', 'Title size', COVER_SIZES, meta.size || 'large', 'scheduleReleaseCoverDraw()')
+    +   releaseCoverSelect('place', 'Where the words go', COVER_PLACES, meta.place || 'bottom', 'scheduleReleaseCoverDraw()')
+    +   releaseCoverSelect('text', 'Words on the cover', COVER_TEXT_MODES, meta.text || (artist ? 'both' : 'title'), 'scheduleReleaseCoverDraw()')
+    + '</div>'
+    + '<p class="week-note">Distributors allow only the release’s title and artist name on a cover: no handles, links or logos.</p>'
     + '<div class="form-group"><label class="form-label" for="rc-title">Title</label>'
     + '<input class="form-input" id="rc-title" maxlength="120" value="' + attr(title) + '" oninput="scheduleReleaseCoverDraw()"></div>'
     + '<div class="form-group"><label class="form-label" for="rc-artist">Artist name, as on Spotify</label>'
     + '<input class="form-input" id="rc-artist" maxlength="120" value="' + attr(artist) + '" oninput="scheduleReleaseCoverDraw()" onchange="setReleaseArtistName(this.value)"></div>'
     + '<div class="release-cover-actions"><button type="button" class="sec-action primary" id="rc-apply" onclick="applyReleaseCoverToSong()" disabled>Use as song cover</button>'
     + '<button type="button" class="sec-action" id="rc-download" onclick="downloadReleaseCover()">Download 3000 × 3000 JPEG</button></div>'
-    + '<p class="week-note">Use as song cover updates the library and player on this device.</p>'
-    + '<p class="week-note" id="rc-note" aria-live="polite"></p>';
+    + '<p class="week-note">Use as song cover updates the library and player on this device.</p>';
   openModal('modal-release-cover');
+  renderReleaseCoverIdeas();
+  renderReleaseCoverPictures();
   renderReleaseCoverNote();
-  renderReleaseCoverSceneNote();
   drawReleaseCover();
-  if (canWrite && !meta.scene) writeReleaseCoverScene(true);
-  if (!('caches' in window)) return;
-  try {
-    var cache = await caches.open(RELEASE_COVER_CACHE);
-    var saved = await cache.match(releaseCoverKey(id));
-    if (!saved || _releaseCover.id !== id) return;
-    var image = await blobToImage(await saved.blob());
-    if (_releaseCover.id !== id || _releaseCover.image) return;
-    _releaseCover.image = image;
-    _releaseCover.own = !!meta.own;
-    if (meta.own) _releaseCover.note = ownCoverNote(image.naturalWidth, image.naturalHeight, RELEASE_COVER_PX);
-    renderReleaseCoverNote();
-    drawReleaseCover();
-  } catch (e) {
-    console.warn('Saved cover picture not restored:', e);
-  }
+  if (canWrite && !_releaseCover.ideas.length) writeReleaseCoverIdeas();
+  await loadReleaseCoverPictures(id, meta.chosen);
 }
 
-function renderReleaseCoverNote() {
-  var note = releaseCoverField('note');
-  var make = releaseCoverField('make');
-  var apply = releaseCoverField('apply');
-  if (apply) {
-    apply.disabled = !_releaseCover.image || _releaseCover.busy || _releaseCover.applying;
-    apply.textContent = _releaseCover.applying ? 'Saving…' : 'Use as song cover';
+// ── Ideas ────────────────────────────────────────────────────────────────
+
+function renderReleaseCoverIdeas() {
+  var list = releaseCoverField('ideas');
+  var button = releaseCoverField('scene-write');
+  var note = releaseCoverField('scene-note');
+  if (list) {
+    list.innerHTML = _releaseCover.ideas.map(function(idea, i) {
+      return '<button type="button" class="release-cover-idea" aria-pressed="' + (i === _releaseCover.idea) + '" onclick="pickReleaseCoverIdea(' + i + ')">'
+        + '<strong>' + esc(coverIdeaLabel(idea)) + '</strong><span>' + esc(idea.scene) + '</span></button>';
+    }).join('');
+    list.hidden = !_releaseCover.ideas.length;
   }
-  if (make) {
-    make.disabled = _releaseCover.busy || _releaseCover.applying;
-    make.textContent = _releaseCover.busy ? 'Painting…' : (_releaseCover.own ? 'Paint one instead' : _releaseCover.image ? 'Try another picture' : 'Make the picture');
+  if (button) {
+    button.disabled = _releaseCover.sceneBusy || _releaseCover.busy;
+    button.textContent = _releaseCover.sceneBusy ? 'Thinking…' : (_releaseCover.ideas.length ? 'Give me four others' : 'Get four ideas');
   }
-  if (!note) return;
-  note.classList.toggle('tidy-error', !!_releaseCover.error);
-  note.textContent = _releaseCover.note || (_aiConfig && _aiConfig.endpoint
-    ? 'Each picture uses about 1,600 of the 10,000 AI units Cloudflare gives free each day (shared with lyric timing and search), so about five a day on the free plan.'
-    : 'Connect the AI worker under Import to paint a picture. The words can be laid out now.');
+  if (note) note.textContent = _releaseCover.sceneNote;
 }
 
-async function makeReleaseCoverPicture() {
-  var id = _releaseCover.id;
-  var track = getVaultTrack(id);
-  if (!track || _releaseCover.busy || _releaseCover.applying) return;
-  if (!_aiConfig || !_aiConfig.endpoint) { renderReleaseCoverNote(); return; }
-  var scene = releaseCoverValue('scene');
-  var look = releaseCoverValue('look') || 'painting';
-  var seed = Math.floor(Math.random() * 2147483647);
-  _releaseCover.busy = true;
-  _releaseCover.error = false;
-  _releaseCover.note = 'Painting the picture. It takes about 15 seconds.';
+function pickReleaseCoverIdea(index) {
+  var idea = _releaseCover.ideas[index];
+  if (!idea) return;
+  _releaseCover.idea = index;
+  if (releaseCoverField('scene')) releaseCoverField('scene').value = idea.scene;
+  if (releaseCoverField('look')) releaseCoverField('look').value = idea.look;
+  if (releaseCoverField('colours')) releaseCoverField('colours').value = idea.colours;
+  saveReleaseCoverMeta(_releaseCover.id, { idea:index });
+  renderReleaseCoverIdeas();
+}
+
+// What is typed, or a look picked, changes the idea it belongs to, so
+// painting all four paints them as they read now.
+function editReleaseCoverIdea() {
+  var fields = { scene:releaseCoverValue('scene'), look:releaseCoverValue('look') || 'painting', colours:releaseCoverValue('colours') };
+  var idea = _releaseCover.ideas[_releaseCover.idea];
+  if (!idea) { saveReleaseCoverMeta(_releaseCover.id, fields); return; }
+  if (fields.scene) idea.scene = fields.scene;
+  idea.look = fields.look;
+  idea.colours = fields.colours;
+  saveReleaseCoverMeta(_releaseCover.id, { ideas:_releaseCover.ideas });
+  renderReleaseCoverIdeas();
+}
+
+// Four ideas, written by Claude from the lyrics and About me: asked for the
+// first time a song's cover is opened, and kept, so they are paid for once.
+async function writeReleaseCoverIdeas() {
+  var state = _releaseCover;
+  var track = getVaultTrack(state.id);
+  if (!track || state.sceneBusy || state.busy) return;
+  state.sceneBusy = true;
+  state.sceneNote = 'Claude is reading the lyrics…';
+  renderReleaseCoverIdeas();
   renderReleaseCoverNote();
-  try {
-    var response = await workerRequest('/release-cover', {
-      title:releaseCoverValue('title') || track.title || '',
-      scene:scene,
-      style:releaseCoverStyle(track),
-      look:look,
-      seed:seed
-    });
-    if (!response.ok) throw new Error(await workerError(response));
-    var data = await response.json();
-    if (!data || !data.image) throw new Error('The picture came back empty.');
-    var bytes = base64ToBytes(data.image);
-    var blob = new Blob([bytes], { type:sniffImageMime(bytes) || data.mime || 'image/jpeg' });
-    if ('caches' in window) {
-      var cache = await caches.open(RELEASE_COVER_CACHE);
-      await cache.put(releaseCoverKey(id), new Response(blob, { headers:{ 'Content-Type':blob.type } }));
-    }
-    saveReleaseCoverMeta(id, { scene:scene, look:look, seed:data.seed, own:false, at:new Date().toISOString() });
-    var image = await blobToImage(blob);
-    if (_releaseCover.id !== id) return;
-    _releaseCover.image = image;
-    _releaseCover.own = false;
-    _releaseCover.note = 'Not quite it? Change what it shows or the look, and try another.';
-  } catch (e) {
-    if (_releaseCover.id !== id) return;
-    _releaseCover.error = true;
-    _releaseCover.note = (e && e.message) || 'The picture couldn’t be made.';
-  } finally {
-    if (_releaseCover.id === id) {
-      _releaseCover.busy = false;
-      renderReleaseCoverNote();
-      drawReleaseCover();
-    }
-  }
-}
-
-// What the picture shows, written by Claude from the lyrics and About me.
-// On a song's first opening it fills the box by itself -- unless something
-// has been typed there meanwhile -- and is kept, so it is asked for once.
-async function writeReleaseCoverScene(auto) {
-  var id = _releaseCover.id;
-  var track = getVaultTrack(id);
-  var box = releaseCoverField('scene');
-  if (!track || !box || _releaseCover.sceneBusy) return;
-  var before = box.value;
-  _releaseCover.sceneBusy = true;
-  _releaseCover.sceneNote = 'Claude is reading the lyrics…';
-  renderReleaseCoverSceneNote();
   try {
     var response = await workerRequest('/cover-scene', {
       title:releaseCoverValue('title') || track.title || '',
       lyrics:getTrackLyrics(track),
       sound:releaseCoverStyle(track),
-      look:releaseCoverValue('look') || 'painting',
       about:typeof songLabAbout === 'function' ? songLabAbout() : ''
     });
     if (!response.ok) throw new Error(await workerError(response));
     var data = await response.json();
-    if (!data || !data.scene) throw new Error('Claude returned no scene.');
-    if (_releaseCover.id !== id) return;
-    var field = releaseCoverField('scene');
-    if (field && (!auto || field.value === before)) {
-      field.value = data.scene;
-      saveReleaseCoverMeta(id, { scene:data.scene });
-    }
-    _releaseCover.sceneNote = '';
+    // A worker from before 2026-12-25 answers with one scene.
+    var ideas = normalizeCoverIdeas(data && (data.ideas || [{ scene:data.scene, look:releaseCoverValue('look') }]));
+    if (!ideas.length) throw new Error('Claude returned no ideas.');
+    saveReleaseCoverMeta(state.id, { ideas:ideas, idea:0, suggested:data.lettering || '' });
+    if (_releaseCover !== state) return;
+    state.ideas = ideas;
+    state.sceneNote = '';
+    pickReleaseCoverIdea(0);
+    if (releaseCoverField('lettering')) releaseCoverField('lettering').value = releaseCoverLettering(track, readReleaseCoverMeta()[state.id] || {});
+    drawReleaseCover();
   } catch (e) {
-    if (_releaseCover.id !== id) return;
-    _releaseCover.sceneNote = (e && e.message) || 'Claude couldn’t write it.';
+    state.sceneNote = (e && e.message) || 'Claude couldn’t write them.';
   } finally {
-    if (_releaseCover.id === id) {
-      _releaseCover.sceneBusy = false;
-      renderReleaseCoverSceneNote();
+    state.sceneBusy = false;
+    if (_releaseCover === state) {
+      renderReleaseCoverIdeas();
+      renderReleaseCoverNote();
     }
   }
 }
 
-function renderReleaseCoverSceneNote() {
-  var button = releaseCoverField('scene-write');
-  var note = releaseCoverField('scene-note');
-  if (button) {
-    button.disabled = _releaseCover.sceneBusy;
-    button.textContent = _releaseCover.sceneBusy ? 'Writing…' : 'Write it from the lyrics';
+// ── Pictures ─────────────────────────────────────────────────────────────
+
+function renderReleaseCoverNote() {
+  var state = _releaseCover;
+  var note = releaseCoverField('note');
+  var apply = releaseCoverField('apply');
+  var all = releaseCoverField('make-all');
+  var make = releaseCoverField('make');
+  var locked = !!(state.busy || state.applying || state.sceneBusy);
+  var many = (state.ideas || []).length > 1;
+  if (apply) {
+    apply.disabled = !state.image || state.busy || state.applying;
+    apply.textContent = state.applying ? 'Saving…' : 'Use as song cover';
   }
-  if (note) note.textContent = _releaseCover.sceneNote;
+  if (all) {
+    all.hidden = !many;
+    all.disabled = locked;
+    all.textContent = state.busy ? 'Painting…' : 'Paint all four';
+  }
+  if (make) {
+    make.disabled = locked;
+    make.textContent = many ? 'Paint this one' : (state.busy ? 'Painting…' : 'Paint the picture');
+  }
+  ['fine', 'own'].forEach(function(name) {
+    if (releaseCoverField(name)) releaseCoverField(name).disabled = locked;
+  });
+  if (!note) return;
+  note.classList.toggle('tidy-error', !!state.error);
+  note.textContent = state.note || (_aiConfig && _aiConfig.endpoint
+    ? 'A picture uses about 235 of the 10,000 AI units Cloudflare gives free each day (shared with lyric timing and search). “Paint it finer” draws objects better, for about 1,600.'
+    : 'Connect the AI worker under Import to paint a picture. The words can be laid out now.');
+}
+
+// Every picture kept for the song, to go back to.
+function renderReleaseCoverPictures() {
+  var strip = document.getElementById('release-cover-strip');
+  if (!strip) return;
+  var shown = _releaseCover.pictures.filter(function(picture) { return _releaseCover.urls[picture.key]; });
+  strip.hidden = shown.length < 2;
+  strip.innerHTML = shown.map(function(picture, i) {
+    var label = picture.own ? 'Your own picture' : coverIdeaLabel(picture);
+    return '<button type="button" aria-pressed="' + (picture.key === _releaseCover.chosen) + '" title="' + attr(label) + '" aria-label="Picture ' + (i + 1) + ': ' + attr(label) + '" onclick="chooseReleaseCoverPicture(' + jsq(picture.key) + ')">'
+      + '<img src="' + attr(_releaseCover.urls[picture.key].src) + '" alt=""></button>';
+  }).join('');
+}
+
+function releaseCoverURLs(state) {
+  Object.keys(state.urls || {}).forEach(function(key) { URL.revokeObjectURL(state.urls[key].src); });
+  state.urls = {};
+}
+
+async function loadReleaseCoverPictures(id, chosen) {
+  var state = _releaseCover;
+  if (!('caches' in window) || !state.pictures.length) return;
+  try {
+    var cache = await caches.open(RELEASE_COVER_CACHE);
+    await Promise.all(state.pictures.map(async function(picture) {
+      var saved = await cache.match(releaseCoverKey(id, picture.key));
+      if (!saved) return;
+      var image = await blobToImage(await saved.blob());
+      if (_releaseCover === state) state.urls[picture.key] = image;
+      else URL.revokeObjectURL(image.src);
+    }));
+    if (_releaseCover !== state) return;
+    // One whose file the browser cleared away can't be shown or used.
+    state.pictures = state.pictures.filter(function(picture) { return state.urls[picture.key]; });
+    var keep = state.pictures.filter(function(picture) { return picture.key === chosen; })[0] || state.pictures[state.pictures.length - 1];
+    if (keep && !state.image) chooseReleaseCoverPicture(keep.key);
+    else renderReleaseCoverPictures();
+  } catch (e) {
+    console.warn('Saved cover pictures not restored:', e);
+  }
+}
+
+function releaseCoverImageMargin(image) {
+  try {
+    var probe = document.createElement('canvas');
+    probe.width = probe.height = 128;
+    var pctx = probe.getContext('2d', { willReadFrequently:true });
+    pctx.imageSmoothingQuality = 'high';
+    pctx.drawImage(image, 0, 0, 128, 128);
+    return coverMargin(pctx.getImageData(0, 0, 128, 128).data, 128);
+  } catch (e) {
+    return null;
+  }
+}
+
+function chooseReleaseCoverPicture(key) {
+  var state = _releaseCover;
+  var picture = state.pictures.filter(function(item) { return item.key === key; })[0];
+  var image = state.urls[key];
+  if (!picture || !image || state.applying) return;
+  state.chosen = key;
+  state.image = image;
+  state.own = !!picture.own;
+  state.crop = coverSquareCrop(image.naturalWidth, image.naturalHeight, picture.own ? null : releaseCoverImageMargin(image));
+  if (releaseCoverField('place')) releaseCoverField('place').value = picture.place || 'bottom';
+  // Its idea comes with it, so "Paint it finer" repaints what is shown.
+  var idea = state.ideas.findIndex(function(item) { return item.kind === picture.kind && item.scene === picture.scene; });
+  if (idea >= 0 && idea !== state.idea) pickReleaseCoverIdea(idea);
+  saveReleaseCoverMeta(state.id, { chosen:key, place:picture.place || 'bottom' });
+  if (!state.busy) {
+    state.error = false;
+    state.note = picture.own ? ownCoverNote(image.naturalWidth, image.naturalHeight, RELEASE_COVER_PX) : '';
+  }
+  renderReleaseCoverPictures();
+  renderReleaseCoverNote();
+  drawReleaseCover();
+}
+
+// Keeps a picture for its song -- also when the dialog has moved on to
+// another song meanwhile, since it is paid for.
+async function keepReleaseCoverPicture(state, blob, details) {
+  var image = await blobToImage(blob);
+  var picture = Object.assign({ key:Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at:new Date().toISOString() }, details);
+  var cache = 'caches' in window ? await caches.open(RELEASE_COVER_CACHE) : null;
+  if (cache) await cache.put(releaseCoverKey(state.id, picture.key), new Response(blob, { headers:{ 'Content-Type':blob.type } }));
+  // Added to the list as it is kept now: paintings finish in any order, and
+  // the dialog may have been closed and opened again.
+  var meta = readReleaseCoverMeta()[state.id] || {};
+  var kept = addCoverPicture(coverPictures(meta), picture, meta.chosen, COVER_PICTURES_KEPT);
+  saveReleaseCoverMeta(state.id, { pictures:kept.pictures });
+  if (cache) await Promise.all(kept.dropped.map(function(old) { return cache.delete(releaseCoverKey(state.id, old.key)); }));
+  if (_releaseCover !== state) {
+    URL.revokeObjectURL(image.src);
+    return null;
+  }
+  kept.dropped.forEach(function(old) {
+    if (state.urls[old.key]) URL.revokeObjectURL(state.urls[old.key].src);
+    delete state.urls[old.key];
+  });
+  state.urls[picture.key] = image;
+  state.pictures = addCoverPicture(state.pictures, picture, state.chosen, COVER_PICTURES_KEPT).pictures;
+  renderReleaseCoverPictures();
+  return picture;
+}
+
+async function paintReleaseCoverIdea(state, track, idea, fine) {
+  var words = releaseCoverValue('text') !== 'none';
+  var response = await workerRequest('/release-cover', {
+    title:releaseCoverValue('title') || track.title || '',
+    scene:idea.scene,
+    colours:idea.colours || '',
+    mood:idea.colours ? '' : String(track.mood || ''),
+    look:idea.look,
+    space:words ? idea.space : 'none',
+    fine:!!fine,
+    seed:Math.floor(Math.random() * 2147483647)
+  });
+  if (!response.ok) throw new Error(await workerError(response));
+  var data = await response.json();
+  if (!data || !data.image) throw new Error('The picture came back empty.');
+  var bytes = base64ToBytes(data.image);
+  return keepReleaseCoverPicture(state, new Blob([bytes], { type:sniffImageMime(bytes) || data.mime || 'image/jpeg' }), {
+    kind:idea.kind, look:idea.look, scene:idea.scene, place:idea.space, seed:data.seed, fine:!!fine
+  });
+}
+
+// Paints the ideas given, all at once. The first to arrive goes on the
+// canvas; the rest join the strip under it. One that fails doesn't cost the
+// others.
+async function paintReleaseCovers(ideas, fine) {
+  var state = _releaseCover;
+  var track = getVaultTrack(state.id);
+  if (!track || !ideas.length || state.busy || state.applying || state.sceneBusy) return;
+  if (!_aiConfig || !_aiConfig.endpoint) { renderReleaseCoverNote(); return; }
+  state.busy = true;
+  state.error = false;
+  state.note = ideas.length > 1 ? 'Painting all four. The first is ready in about 10 seconds.' : 'Painting the picture. It takes about 10 seconds.';
+  renderReleaseCoverIdeas();
+  renderReleaseCoverNote();
+  var done = 0;
+  var failed = '';
+  await Promise.all(ideas.map(async function(idea) {
+    try {
+      var picture = await paintReleaseCoverIdea(state, track, idea, fine);
+      done++;
+      if (picture && done === 1) chooseReleaseCoverPicture(picture.key);
+    } catch (e) {
+      failed = failed || (e && e.message) || 'The picture couldn’t be made.';
+    }
+  }));
+  state.busy = false;
+  if (_releaseCover !== state) return;
+  state.error = !!failed;
+  state.note = failed
+    ? (done ? done + ' of ' + ideas.length + ' painted. ' : '') + failed
+    : (ideas.length > 1 ? 'Pick one under the cover. The last ' + COVER_PICTURES_KEPT + ' are kept.' : 'Not quite it? Change what it shows or the look, and paint another. This one is kept.');
+  renderReleaseCoverIdeas();
+  renderReleaseCoverNote();
+}
+
+// The idea picked, as its box reads now. Without Claude's ideas, the box is
+// the idea, and the words go where they are set to.
+function currentReleaseCoverIdea() {
+  var idea = _releaseCover.ideas[_releaseCover.idea] || { kind:'', space:releaseCoverValue('place') || 'bottom' };
+  return Object.assign({}, idea, { scene:releaseCoverValue('scene'), look:releaseCoverValue('look') || 'painting', colours:releaseCoverValue('colours') });
+}
+
+function makeReleaseCoverPicture(fine) {
+  return paintReleaseCovers([currentReleaseCoverIdea()], fine === true);
+}
+
+function makeReleaseCoverPictures() {
+  return paintReleaseCovers(_releaseCover.ideas.slice(), false);
 }
 
 // A picture of the songwriter's own in place of a painted one: kept like a
 // painted picture, so reopening shows it, and checked for size.
 async function useOwnReleaseCoverPicture(file) {
-  if (_releaseCover.busy || _releaseCover.applying) return;
-  var id = _releaseCover.id;
-  if (!id || !file) return;
-  _releaseCover.error = false;
-  if (!/^image\//.test(file.type || '')) {
-    _releaseCover.error = true;
-    _releaseCover.note = 'That isn’t a picture. Choose a JPEG, PNG or WebP image.';
-    renderReleaseCoverNote();
-    return;
-  }
-  if (file.size > RELEASE_COVER_MAX_FILE) {
-    _releaseCover.error = true;
-    _releaseCover.note = 'That picture is over 25 MB. Choose a smaller one.';
-    renderReleaseCoverNote();
-    return;
-  }
-  _releaseCover.busy = true;
+  var state = _releaseCover;
+  if (!state.id || !file || state.busy || state.applying) return;
+  var wrong = !/^image\//.test(file.type || '') ? 'That isn’t a picture. Choose a JPEG, PNG or WebP image.'
+    : (file.size > RELEASE_COVER_MAX_FILE ? 'That picture is over 25 MB. Choose a smaller one.' : '');
+  state.error = !!wrong;
+  state.note = wrong;
+  if (wrong) { renderReleaseCoverNote(); return; }
+  state.busy = true;
   renderReleaseCoverNote();
   try {
-    var image = await blobToImage(file);
-    if ('caches' in window) {
-      var cache = await caches.open(RELEASE_COVER_CACHE);
-      await cache.put(releaseCoverKey(id), new Response(file, { headers:{ 'Content-Type':file.type } }));
-    }
-    saveReleaseCoverMeta(id, { own:true, at:new Date().toISOString() });
-    if (_releaseCover.id !== id) return;
-    _releaseCover.image = image;
-    _releaseCover.own = true;
-    _releaseCover.note = ownCoverNote(image.naturalWidth, image.naturalHeight, RELEASE_COVER_PX);
+    var picture = await keepReleaseCoverPicture(state, file, { own:true, place:releaseCoverValue('place') || 'bottom' });
+    state.busy = false;
+    if (picture) chooseReleaseCoverPicture(picture.key);
   } catch (e) {
-    if (_releaseCover.id !== id) return;
-    _releaseCover.error = true;
-    _releaseCover.note = (e && e.message) || 'The picture couldn’t be read.';
+    state.error = true;
+    state.note = (e && e.message) || 'The picture couldn’t be read.';
   } finally {
-    if (_releaseCover.id === id) {
-      _releaseCover.busy = false;
-      renderReleaseCoverNote();
-      drawReleaseCover();
-    }
+    state.busy = false;
+    if (_releaseCover === state) renderReleaseCoverNote();
   }
 }
 
-// Redraw a moment after typing stops, and remember the words for next time.
+// ── The words ────────────────────────────────────────────────────────────
+
+// The songwriter's own choice, else Claude's for the song, else one by its
+// genre.
+function releaseCoverLettering(track, meta) {
+  return meta.lettering || (meta.suggested ? coverLettering(meta.suggested).id : coverLetteringFor(track));
+}
+
+function pickReleaseCoverLettering() {
+  saveReleaseCoverMeta(_releaseCover.id, { lettering:releaseCoverValue('lettering') });
+  drawReleaseCover();
+}
+
+function releaseCoverWordsMeta() {
+  return { title:releaseCoverValue('title'), text:releaseCoverValue('text'), place:releaseCoverValue('place'), size:releaseCoverValue('size') };
+}
+
+// Redraw a moment after typing stops, and remember the words for next time
+// -- where they go, with the picture they were moved on.
 function scheduleReleaseCoverDraw() {
   clearTimeout(_releaseCoverDrawTimer);
   _releaseCoverDrawTimer = setTimeout(function() {
-    if (_releaseCover.id) saveReleaseCoverMeta(_releaseCover.id, { title:releaseCoverValue('title'), text:releaseCoverValue('text'), place:releaseCoverValue('place') });
+    if (_releaseCover.id) {
+      var fields = releaseCoverWordsMeta();
+      var kept = coverPictures(readReleaseCoverMeta()[_releaseCover.id]);
+      kept.concat(_releaseCover.pictures).forEach(function(picture) {
+        if (picture.key === _releaseCover.chosen) picture.place = fields.place;
+      });
+      if (kept.length) fields.pictures = kept;
+      saveReleaseCoverMeta(_releaseCover.id, fields);
+    }
     drawReleaseCover();
   }, 120);
 }
 
+// The lettering's fonts are only for covers, so their stylesheet comes with
+// the first one opened. Offline, a style falls back to the app's own type.
+function loadReleaseCoverFonts(style, words) {
+  if (!_releaseCoverFonts) {
+    _releaseCoverFonts = new Promise(function(resolve) {
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = RELEASE_COVER_FONTS;
+      link.onload = resolve;
+      link.onerror = function() { _releaseCoverFonts = null; resolve(); };
+      document.head.appendChild(link);
+    });
+  }
+  return _releaseCoverFonts.then(function() {
+    return Promise.all([
+      document.fonts.load(style.weight + ' 200px "' + style.font + '"', words || 'A'),
+      document.fonts.load(style.artistWeight + ' 100px "' + style.artistFont + '"', words || 'A')
+    ]);
+  }).catch(function() {});
+}
+
 // The picture filling the square -- or the song's colours until there is
-// one -- and the words over a shade at the foot or the head, set in the
-// app's own display face.
+// one -- and the words in the lettering chosen, over no more shade than
+// they need to be read.
 async function drawReleaseCover() {
   var canvas = document.getElementById('release-cover-canvas');
   var track = getVaultTrack(_releaseCover.id);
   if (!canvas || !track) return;
+  var words = releaseCoverValue('title') + ' ' + releaseCoverValue('artist');
+  await loadReleaseCoverFonts(coverLettering(releaseCoverValue('lettering')), words + words.toUpperCase());
+  if (_releaseCover.id !== track.id || document.getElementById('release-cover-canvas') !== canvas) return;
+  // Read after the wait, so the last draw to finish shows what is set now.
+  var style = coverLettering(releaseCoverValue('lettering'));
   var mode = releaseCoverValue('text') || 'title';
   var title = releaseCoverValue('title');
   var artist = releaseCoverValue('artist');
-  try {
-    await Promise.all([document.fonts.load('700 200px Syne'), document.fonts.load('500 100px "Space Grotesk"')]);
-  } catch (e) {}
-  if (_releaseCover.id !== track.id || document.getElementById('release-cover-canvas') !== canvas) return;
   var size = RELEASE_COVER_PX;
   var ctx = canvas.getContext('2d');
+  ctx.shadowBlur = 0;
   ctx.clearRect(0, 0, size, size);
   if (_releaseCover.image) {
+    var crop = _releaseCover.crop;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    var crop = coverSquareCrop(_releaseCover.image.naturalWidth || _releaseCover.image.width, _releaseCover.image.naturalHeight || _releaseCover.image.height);
     ctx.drawImage(_releaseCover.image, crop.sx, crop.sy, crop.side, crop.side, 0, 0, size, size);
   } else {
-    var palette = getCoverPalette(track);
-    ctx.fillStyle = '#0b0f1a';
-    ctx.fillRect(0, 0, size, size);
-    [[0.3, 0.28, palette.a], [0.75, 0.7, palette.b]].forEach(function(bloom) {
-      var glow = ctx.createRadialGradient(size * bloom[0], size * bloom[1], 0, size * bloom[0], size * bloom[1], size * 0.7);
-      glow.addColorStop(0, bloom[2]);
-      glow.addColorStop(1, 'rgba(11,15,26,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, size, size);
-    });
+    drawReleaseCoverColours(ctx, size, getCoverPalette(track));
   }
-  var showTitle = mode !== 'none' && !!title;
-  var showArtist = mode === 'both' && !!artist;
-  if (!showTitle && !showArtist) return;
-  var top = releaseCoverValue('place') === 'top';
-  var margin = 210;
-  var bandY = top ? 0 : Math.round(size * 0.52);
-  var bandH = Math.round(size * 0.48);
-  var ink = coverInk(coverBandLuminance(canvas, bandY, bandH));
-  var shade = top ? ctx.createLinearGradient(0, bandH, 0, 0) : ctx.createLinearGradient(0, bandY, 0, size);
-  shade.addColorStop(0, ink.shade.replace(/[\d.]+\)$/, '0)'));
-  shade.addColorStop(1, ink.shade);
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, bandY, size, bandH);
-  ctx.textAlign = 'left';
+  drawReleaseCoverWords(canvas, ctx, style, mode !== 'none' ? title : '', mode === 'both' ? artist : '');
+  drawReleaseCoverSmall(canvas, title, artist);
+}
+
+function drawReleaseCoverColours(ctx, size, palette) {
+  ctx.fillStyle = '#0b0f1a';
+  ctx.fillRect(0, 0, size, size);
+  [[0.3, 0.28, palette.a], [0.75, 0.7, palette.b]].forEach(function(bloom) {
+    var glow = ctx.createRadialGradient(size * bloom[0], size * bloom[1], 0, size * bloom[0], size * bloom[1], size * 0.7);
+    glow.addColorStop(0, bloom[2]);
+    glow.addColorStop(1, 'rgba(11,15,26,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+  });
+}
+
+function drawReleaseCoverWords(canvas, ctx, style, title, artist) {
+  if (!title && !artist) return;
+  var size = RELEASE_COVER_PX;
+  var place = releaseCoverValue('place') === 'top' ? 'top' : 'bottom';
+  var scale = (COVER_SIZES.filter(function(item) { return item.id === releaseCoverValue('size'); })[0] || COVER_SIZES[0]).scale;
+  if (style.upper) title = title.toUpperCase();
+  if (style.artistUpper) artist = artist.toUpperCase();
+  function setFont(weight, px, font, tracking) {
+    ctx.font = weight + ' ' + px + 'px "' + font + '", Syne, sans-serif';
+    if ('letterSpacing' in ctx) ctx.letterSpacing = (px * tracking).toFixed(1) + 'px';
+  }
+  var fit = fitCoverTitle(title, function(text, px) {
+    setFont(style.weight, px, style.font, style.tracking);
+    return ctx.measureText(text).width;
+  }, {
+    maxWidth:size - COVER_MARGIN * 2,
+    // The quiet space the picture leaves for them, less the artist's line.
+    maxHeight:size * 0.35 - COVER_MARGIN - (artist ? style.artistSize * 1.1 : 0),
+    maxSize:Math.round(style.maxSize * scale),
+    minSize:Math.min(style.minSize, Math.round(style.maxSize * scale * 0.7)),
+    leading:style.leading,
+    maxLines:2
+  });
+  var layout = coverTextLayout({ size:size, place:place, style:style, titleSize:fit.size, lines:fit.lines.length, artist:!!artist });
+  var ink = coverInk(coverBandLight(canvas, Math.max(0, layout.top - 60), Math.min(size, layout.bottom + 60)));
+  drawReleaseCoverShade(ctx, size, place, layout, ink);
+  ctx.textAlign = style.align;
+  ctx.textBaseline = 'alphabetic';
   ctx.shadowColor = ink.glow;
   ctx.shadowBlur = 24;
-  var artistSize = 104;
-  var fit = showTitle ? fitCoverTitle(title, function(text, px) {
-    ctx.font = '700 ' + px + 'px Syne, sans-serif';
-    return ctx.measureText(text).width;
-  }, { maxWidth:size - margin * 2, maxSize:330, minSize:150, maxLines:2 }) : null;
-  function drawArtist(y) {
-    ctx.font = '500 ' + artistSize + 'px "Space Grotesk", sans-serif';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = Math.round(artistSize * 0.14) + 'px';
+  setFont(style.weight, fit.size, style.font, style.tracking);
+  ctx.fillStyle = ink.title;
+  fit.lines.forEach(function(line, i) { ctx.fillText(line, layout.x, layout.lines[i]); });
+  if (artist) {
+    setFont(style.artistWeight, style.artistSize, style.artistFont, style.artistTracking);
     ctx.fillStyle = ink.artist;
-    ctx.fillText(artist.toUpperCase(), margin, y);
-    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.fillText(artist, layout.x, layout.artist);
   }
-  if (top) {
-    // From the top margin down: the title, then the artist under it.
-    ctx.textBaseline = 'top';
-    var y = margin;
-    if (fit) {
-      ctx.font = '700 ' + fit.size + 'px Syne, sans-serif';
-      ctx.fillStyle = ink.title;
-      fit.lines.forEach(function(line, i) { ctx.fillText(line, margin, y + i * fit.size * 1.04); });
-      y += fit.lines.length * fit.size * 1.04 + fit.size * 0.22;
-    }
-    if (showArtist) drawArtist(y);
-  } else {
-    // From the bottom margin up: the artist, then the title above it.
-    ctx.textBaseline = 'alphabetic';
-    var bottom = size - margin;
-    if (showArtist) {
-      drawArtist(bottom);
-      bottom -= artistSize * 1.55;
-    }
-    if (fit) {
-      ctx.font = '700 ' + fit.size + 'px Syne, sans-serif';
-      ctx.fillStyle = ink.title;
-      fit.lines.slice().reverse().forEach(function(line, i) {
-        ctx.fillText(line, margin, bottom - i * fit.size * 1.04);
-      });
-    }
-  }
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   ctx.shadowBlur = 0;
 }
 
-// How bright the band the words sit in is, from a small copy of it: the
-// words take dark ink on a bright band, white on a dark one.
-function coverBandLuminance(canvas, y, height) {
+// Full behind the words, fading out towards the picture.
+function drawReleaseCoverShade(ctx, size, place, layout, ink) {
+  if (!ink.alpha) return;
+  var fade = 420;
+  var from = place === 'top' ? Math.min(size, layout.bottom + fade) : Math.max(0, layout.top - fade);
+  var to = place === 'top' ? 0 : size;
+  var full = Math.min(1, fade / Math.abs(to - from));
+  var shade = ctx.createLinearGradient(0, from, 0, to);
+  shade.addColorStop(0, 'rgba(' + ink.shade + ',0)');
+  shade.addColorStop(full * 0.5, 'rgba(' + ink.shade + ',' + (ink.alpha * 0.5).toFixed(3) + ')');
+  shade.addColorStop(full, 'rgba(' + ink.shade + ',' + ink.alpha + ')');
+  shade.addColorStop(1, 'rgba(' + ink.shade + ',' + ink.alpha + ')');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, Math.min(from, to), size, Math.abs(to - from));
+}
+
+// How bright the band the words sit in is, from a small copy of it.
+function coverBandLight(canvas, top, bottom) {
   try {
     var probe = document.createElement('canvas');
-    probe.width = 48;
-    probe.height = 24;
-    var pctx = probe.getContext('2d');
-    pctx.drawImage(canvas, 0, y, canvas.width, height, 0, 0, 48, 24);
-    return coverLuminance(pctx.getImageData(0, 0, 48, 24).data);
+    probe.width = 96;
+    probe.height = 32;
+    var pctx = probe.getContext('2d', { willReadFrequently:true });
+    pctx.drawImage(canvas, 0, top, canvas.width, bottom - top, 0, 0, 96, 32);
+    return coverLight(pctx.getImageData(0, 0, 96, 32).data);
   } catch (e) {
-    return 0;
+    return { mean:0, low:0, high:0 };
   }
+}
+
+// The cover as small as Spotify shows it in a list, where most people meet
+// it: does the picture still read?
+function drawReleaseCoverSmall(canvas, title, artist) {
+  var small = document.getElementById('release-cover-small');
+  if (!small) return;
+  var sctx = small.getContext('2d');
+  sctx.imageSmoothingQuality = 'high';
+  sctx.drawImage(canvas, 0, 0, small.width, small.height);
+  document.getElementById('release-cover-small-title').textContent = title || 'Untitled';
+  document.getElementById('release-cover-small-artist').textContent = artist || 'Artist name';
 }
 
 async function applyReleaseCoverToSong() {
@@ -431,7 +659,7 @@ async function applyReleaseCoverToSong() {
     var blob = await new Promise(function(resolve) { canvas.toBlob(resolve, 'image/jpeg', 0.92); });
     if (!blob) throw new Error('The cover could not be saved.');
     if (_releaseCover.id !== id || _releaseCover.image !== image || !getVaultTrack(id)) return;
-    saveReleaseCoverMeta(id, { title:releaseCoverValue('title'), text:releaseCoverValue('text'), place:releaseCoverValue('place') });
+    saveReleaseCoverMeta(id, releaseCoverWordsMeta());
     await useSongCoverBlob(id, blob);
     if (typeof renderLibraryHealth === 'function') renderLibraryHealth();
     if (_releaseCover.id === id) _releaseCover.note = 'Song cover updated in the library and player on this device.';

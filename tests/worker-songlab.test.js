@@ -181,29 +181,38 @@ test("/ask needs a question and a catalog, and a catalog that fits", async () =>
   assert.equal(empty.calls.length + huge.calls.length, 0);
 });
 
-test("/cover-scene writes a picture from the lyrics and About me, on the writing model", async () => {
+test("/cover-scene gives four different pictures from the lyrics and About me, and the lettering", async () => {
+  const idea = (kind, look, space) => ({ kind, look, scene: "  A " + kind + ".  ", colours: "grey, one warm light", space });
   const { res, json, sent } = await call("/cover-scene", {
-    title: "You Were the Weather", lyrics: "[Verse 1]\nI remember every ordinary Sunday", sound: "indie folk", look: "photo", about: "I live in Naga."
-  }, { fetchImpl: claude({ scene: "  Rain easing on a window on a Sunday morning.  " }) });
+    title: "You Were the Weather", lyrics: "[Verse 1]\nI remember every ordinary Sunday", sound: "indie folk", about: "I live in Naga."
+  }, { fetchImpl: claude({ lettering: "serif", ideas: [idea("closeup", "photo", "top"), idea("place", "neon", "bottom"), idea("figure", "print", "top"), idea("abstract", "abstract", "sideways"), idea("place", "film", "top")] }) });
   assert.equal(res.status, 200);
-  assert.deepEqual(json, { scene: "Rain easing on a window on a Sunday morning." });
+  assert.equal(json.lettering, "serif");
+  assert.deepEqual(json.ideas.map((i) => i.kind), ["closeup", "place", "figure", "abstract"], "four, however many come back");
+  assert.deepEqual(json.ideas[0], { kind: "closeup", look: "photo", scene: "A closeup.", colours: "grey, one warm light", space: "top" });
+  assert.equal(json.ideas[1].look, "painting", "a look the painter doesn't know");
+  assert.equal(json.ideas[3].space, "bottom");
+  assert.equal(json.scene, "A closeup.", "the one scene an app from before reads");
   assert.equal(sent.model, "claude-sonnet-5-5");
-  assert.equal(sent.output_config.effort, "low");
-  assert.deepEqual(sent.output_config.format.schema.required, ["scene"]);
-  // A place, a moment and light, not an idea (2026-10-12).
+  assert.equal(sent.output_config.effort, "medium");
+  assert.deepEqual(sent.output_config.format.schema.required, ["ideas", "lettering"]);
+  // A place, a moment and light, not an idea (2026-10-12); not one title
+  // drawn four times (2026-12-25).
   assert.match(sent.system, /an image model can paint rain on a window on a Sunday morning, not overlooked love/);
+  assert.match(sent.system, /The four must not look like one another/);
   assert.match(sent.system, /No faces/);
-  assert.match(sent.system, /don't invent private details/);
-  assert.equal(sent.messages[0].content, "Title: You Were the Weather\nLook: a cinematic photograph\nSound: indie folk\n\nAbout me:\nI live in Naga.\n\nLyrics:\n[Verse 1]\nI remember every ordinary Sunday");
+  assert.match(sent.system, /Don't invent private details/);
+  assert.equal(sent.messages[0].content, "Title: You Were the Weather\nSound: indie folk\n\nAbout me:\nI live in Naga.\n\nLyrics:\n[Verse 1]\nI remember every ordinary Sunday");
 });
 
-test("/cover-scene needs lyrics, and says when no scene comes back", async () => {
-  const none = await call("/cover-scene", { title: "Instrumental" }, { fetchImpl: claude({ scene: "x" }) });
+test("/cover-scene needs lyrics, and says when no ideas come back", async () => {
+  const none = await call("/cover-scene", { title: "Instrumental" }, { fetchImpl: claude({ ideas: [] }) });
   assert.equal(none.res.status, 400);
   assert.equal(none.calls.length, 0);
-  const empty = await call("/cover-scene", { lyrics: "la" }, { fetchImpl: claude({ scene: " " }) });
+  const empty = await call("/cover-scene", { lyrics: "la" }, { fetchImpl: claude({ lettering: "neon", ideas: [{ kind: "place", scene: " " }] }) });
   assert.equal(empty.res.status, 502);
-  assert.match(empty.json.error, /no scene/);
-  const unknownLook = await call("/cover-scene", { lyrics: "la", look: "sculpture" }, { fetchImpl: claude({ scene: "y" }) });
-  assert.match(unknownLook.sent.messages[0].content, /^Title: \(none\)\nLook: a rich oil painting\nSound: \(not described\)\n\nAbout me:\n\(not written yet\)\n/);
+  assert.match(empty.json.error, /no ideas/);
+  const odd = await call("/cover-scene", { lyrics: "la" }, { fetchImpl: claude({ lettering: "neon", ideas: [{ kind: "place", look: "film", scene: "y", colours: "", space: "top" }] }) });
+  assert.equal(odd.json.lettering, "wide");
+  assert.match(odd.sent.messages[0].content, /^Title: \(none\)\nSound: \(not described\)\n\nAbout me:\n\(not written yet\)\n/);
 });

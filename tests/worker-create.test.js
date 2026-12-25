@@ -176,26 +176,43 @@ async function multipartFields(input) {
 test("/release-cover asks FLUX.2 [klein] for a 1536 square, as a form, with no lettering", async () => {
   let asked;
   const ai = { run: async (model, input) => { asked = { model, fields: await multipartFields(input) }; return { image: "iVBORw0KGgo" }; } };
-  const { res, text } = await call("/release-cover", { title: "Pauwi", scene: "a long road home at dusk", style: "acoustic folk", look: "photo", seed: 42 }, { ai });
+  const idea = { title: "Pauwi", scene: "A long road home at dusk.", colours: "deep blue, one warm lamp", mood: "Warm", look: "photo", space: "top", seed: 42 };
+  const { res, text } = await call("/release-cover", idea, { ai });
   assert.equal(res.status, 200);
-  assert.deepEqual(JSON.parse(text), { model: "@cf/black-forest-labs/flux-2-klein-9b", mime: "image/png", image: "iVBORw0KGgo", size: 1536, seed: 42 });
-  assert.equal(asked.model, "@cf/black-forest-labs/flux-2-klein-9b");
+  assert.deepEqual(JSON.parse(text), { model: "@cf/black-forest-labs/flux-2-klein-4b", mime: "image/png", image: "iVBORw0KGgo", size: 1536, seed: 42 });
+  assert.equal(asked.model, "@cf/black-forest-labs/flux-2-klein-4b");
   assert.equal(asked.fields.width, "1536");
   assert.equal(asked.fields.height, "1536");
   assert.equal(asked.fields.seed, "42");
-  assert.match(asked.fields.prompt, /a cinematic photograph, with no text in it: a long road home at dusk\./);
-  assert.match(asked.fields.prompt, /acoustic folk/);
-  assert.match(asked.fields.prompt, /no signature/);
+  assert.match(asked.fields.prompt, /^Photographed in natural light, full bleed: A long road home at dusk\. Colours: deep blue, one warm lamp\. The upper two fifths are quiet/);
+  assert.match(asked.fields.prompt, /No lettering/);
   assert.doesNotMatch(asked.fields.prompt, /Pauwi/, "the title is set by the app, not painted");
+  // No house style on every cover (2026-12-25).
+  assert.doesNotMatch(asked.fields.prompt, /cinematic|rich colour|music|mood/i);
+  const fine = await call("/release-cover", { ...idea, fine: true }, { ai });
+  assert.equal(JSON.parse(fine.text).model, "@cf/black-forest-labs/flux-2-klein-9b");
+  assert.equal(asked.model, "@cf/black-forest-labs/flux-2-klein-9b");
 });
 
-test("/release-cover falls back to a scene of the title, a painting and a seed of its own", async () => {
+test("/release-cover leaves the space the words need: the foot, the head or none", async () => {
+  let prompt;
+  const ai = { run: async (model, input) => { prompt = (await multipartFields(input)).prompt; return { image: "/9j/AAAA" }; } };
+  await call("/release-cover", { scene: "a hill", space: "bottom" }, { ai });
+  assert.match(prompt, /The lower two fifths are quiet/);
+  await call("/release-cover", { scene: "a hill", space: "none" }, { ai });
+  assert.doesNotMatch(prompt, /are quiet/);
+  await call("/release-cover", { scene: "a hill", style: "acoustic folk, 92 bpm" }, { ai });
+  assert.match(prompt, /The lower two fifths are quiet/, "an app from before sets its words low");
+  assert.doesNotMatch(prompt, /92 bpm/, "its raw Suno style is left out");
+});
+
+test("/release-cover falls back to a scene of the title, a painting, the mood and a seed of its own", async () => {
   let fields;
   const ai = { run: async (model, input) => { fields = await multipartFields(input); return { image: "/9j/AAAA" }; } };
-  const { res, text } = await call("/release-cover", { title: "Still In", look: "neon", seed: -3 }, { ai });
+  const { res, text } = await call("/release-cover", { title: "Still In", mood: "Warm", look: "neon", seed: -3 }, { ai });
   assert.equal(res.status, 200);
   assert.equal(JSON.parse(text).mime, "image/jpeg");
-  assert.match(fields.prompt, /a rich oil painting, with no text in it: a scene of still in\./);
+  assert.match(fields.prompt, /^Painted in oils with visible brushwork, full bleed: a scene of still in\. The mood is warm\./);
   assert.ok(Number(fields.seed) >= 0, "a seed out of range is replaced");
   const empty = await call("/release-cover", { scene: "", title: "" }, { ai });
   assert.equal(empty.res.status, 400);

@@ -27,9 +27,11 @@
 //   POST /cover     { title, style } -- a square cover from FLUX.1 [schnell]
 //                   on Workers AI, returned as { mime, image } in base64.
 //
-// POST /release-cover { title, scene, style, look, seed } -- the picture for
-// a release cover (Ready for Spotify, js/features/release-cover.js), from
-// FLUX.2 [klein] 9B at 1536 x 1536; the app scales it to 3000 and sets the
+// POST /cover-scene { title, lyrics, sound, about } -- four ideas for a
+// release cover, from Claude.
+// POST /release-cover { title, scene, colours, mood, look, space, fine, seed }
+// -- the picture for one (Ready for Spotify, js/features/release-cover.js),
+// from FLUX.2 [klein] at 1536 x 1536; the app scales it to 3000 and sets the
 // title and artist on it.
 //
 // GET /s/... serves share-link previews to link-preview bots (share.js).
@@ -49,20 +51,29 @@ const LYRIA_RETRY_MS = 1500;
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const COVER_STEPS = 6;
 // Release covers (Ready for Spotify): distributors want 3000 x 3000, which
-// the app scales up to from FLUX.2 [klein] 9B's 1536 x 1536 -- the largest
-// square it took on 2026-10-11 (1792 and 1920 failed with 3043, as did a
+// the app scales up to from FLUX.2 [klein]'s 1536 x 1536 -- the largest
+// square 9B took on 2026-10-11 (1792 and 1920 failed with 3043, as did a
 // size that isn't a multiple of 64). Images made through a hosted API may be
-// used commercially. About 1,600 neurons a cover, so some five a day fit in
-// the free plan's 10,000. Tried first: Lucid Origin at 2500 came back
-// blurred and banded, at some 22,000 neurons; FLUX.2 [dev] costs four
-// times klein's at this size.
-const RELEASE_COVER_MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
+// used commercially. 4B paints about as well as 9B for a seventh of the
+// price (some 235 neurons against 1,600, of the free plan's 10,000 a day),
+// so four ideas cost less than one picture did; 9B draws objects better (4B
+// gave a cup two handles, 2026-12-25) and is there to ask for as `fine`.
+// Tried first: Lucid Origin at 2500 came back blurred and banded, at some
+// 22,000 neurons; FLUX.2 [dev] costs four times 9B's at this size.
+const RELEASE_COVER_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
+const RELEASE_COVER_FINE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
 const RELEASE_COVER_SIZE = 1536;
+// Each look as a way of working, not a thing: asked for "a screen print" or
+// "an oil painting", the model painted the object, white paper margins and
+// all (3 of 8 on 2026-12-25).
 const RELEASE_COVER_LOOKS = {
-  painting: "a rich oil painting",
-  photo: "a cinematic photograph",
-  illustration: "a bold graphic illustration",
-  abstract: "abstract art made of shape, texture and colour"
+  painting: "Painted in oils with visible brushwork",
+  watercolour: "Painted in loose watercolour, wet colour running off every side",
+  photo: "Photographed in natural light",
+  film: "Photographed on grainy 35mm film",
+  illustration: "Drawn in flat, bold graphic shapes",
+  print: "Drawn in two or three flat, slightly grainy inks",
+  abstract: "An abstract arrangement of shape, texture and colour"
 };
 const MAX_SONG_TITLE = 120;
 const MAX_SONG_STYLE = 1000;
@@ -747,17 +758,25 @@ async function handleCover(request, env) {
   return jsonResponse({ model: IMAGE_MODEL, mime: "image/jpeg", image: image }, 200, request, env);
 }
 
-// A release cover's picture: a scene from the song in the look asked for,
-// with quiet space low down where the app sets the title. No lettering in
-// the picture: the app sets the title and artist itself, so they are spelt
-// exactly as the release is.
+// A release cover's picture: one idea -- the look, the scene, its colours --
+// and quiet space where the app sets the words (the foot, the head, or
+// nowhere). Nothing of a house style is added: "rich colour and cinematic
+// light" and the raw Suno style used to go on every request, and every cover
+// came out as the same golden oil painting (2026-12-25). No lettering in the
+// picture: the app sets the title and artist, so they are spelt as released.
+const COVER_SPACES = {
+  bottom: "The lower two fifths are quiet and low in detail, even in tone, with nothing important in them; the subject sits above.",
+  top: "The upper two fifths are quiet and low in detail, even in tone, with nothing important in them; the subject sits below."
+};
 function buildReleaseCoverPrompt(input) {
   const look = RELEASE_COVER_LOOKS[input.look] || RELEASE_COVER_LOOKS.painting;
+  const scene = (input.scene || "a scene of " + input.title.toLowerCase()).replace(/[.\s]+$/, "");
   return [
-    "Square artwork, " + look + ", with no text in it: " + (input.scene || "a scene of " + input.title.toLowerCase()) + ".",
-    input.style ? "Its mood and colours come from this music: " + input.style + "." : "",
-    "One clear subject, a strong simple composition, rich colour and cinematic light, with calm, uncluttered space in the lower third.",
-    "No text, no letters, no words, no signs, no signature, no typography, no logos, no watermark, no border and no frame anywhere in the image."
+    look + ", full bleed: " + scene + ".",
+    input.colours ? "Colours: " + input.colours.replace(/[.\s]+$/, "") + "." : "",
+    !input.colours && input.mood ? "The mood is " + input.mood.toLowerCase() + "." : "",
+    COVER_SPACES[input.space] || "",
+    "The scene runs off all four edges. No lettering, signs or logos."
   ].filter(Boolean).join(" ");
 }
 
@@ -767,10 +786,11 @@ function imageMime(base64) {
   return "image/jpeg";
 }
 
-// POST /release-cover { title, scene, style, look, seed } -> { model, mime,
-// image (base64), size, seed }, counted against COVER_DAILY_LIMIT. FLUX.2
-// takes its input as multipart form data, even a prompt alone; passing the
-// form through a Response makes the body and its boundary.
+// POST /release-cover { title, scene, colours, mood, look, space, fine, seed }
+// -> { model, mime, image (base64), size, seed }, counted against
+// COVER_DAILY_LIMIT. FLUX.2 takes its input as multipart form data, even a
+// prompt alone; passing the form through a Response makes the body and its
+// boundary.
 async function handleReleaseCover(request, env) {
   if (!env.AI) {
     return jsonResponse({ error: "Workers AI binding \"AI\" is not configured." }, 500, request, env);
@@ -781,9 +801,12 @@ async function handleReleaseCover(request, env) {
   }
   const input = {
     title: cleanString(payload.title).slice(0, MAX_SONG_TITLE),
-    scene: cleanString(payload.scene).slice(0, 600),
-    style: cleanString(payload.style).slice(0, 500),
-    look: cleanString(payload.look)
+    scene: cleanString(payload.scene).slice(0, MAX_COVER_SCENE),
+    colours: cleanString(payload.colours).slice(0, MAX_COVER_COLOURS),
+    mood: cleanString(payload.mood).slice(0, 80),
+    look: cleanString(payload.look),
+    // An app from before covers knew where their words go sets them low.
+    space: payload.space === undefined ? "bottom" : cleanString(payload.space)
   };
   if (!input.title && !input.scene) {
     return jsonResponse({ error: "Give a title or say what the picture should show." }, 400, request, env);
@@ -797,9 +820,10 @@ async function handleReleaseCover(request, env) {
   form.append("height", String(RELEASE_COVER_SIZE));
   form.append("seed", String(seed));
   const multipart = new Response(form);
+  const model = payload.fine === true ? RELEASE_COVER_FINE_MODEL : RELEASE_COVER_MODEL;
   let result;
   try {
-    result = await env.AI.run(RELEASE_COVER_MODEL, {
+    result = await env.AI.run(model, {
       multipart: { body: multipart.body, contentType: multipart.headers.get("content-type") }
     });
   } catch (err) {
@@ -815,30 +839,62 @@ async function handleReleaseCover(request, env) {
   if (!image) {
     return jsonResponse({ error: "The cover picture came back empty." }, 502, request, env);
   }
-  await recordUsage(env, "release-cover", RELEASE_COVER_MODEL, { units: 1, neurons: aiNeurons(result) });
-  return jsonResponse({ model: RELEASE_COVER_MODEL, mime: imageMime(image), image: image, size: RELEASE_COVER_SIZE, seed: seed }, 200, request, env);
+  await recordUsage(env, "release-cover", model, { units: 1, neurons: aiNeurons(result) });
+  return jsonResponse({ model: model, mime: imageMime(image), image: image, size: RELEASE_COVER_SIZE, seed: seed }, 200, request, env);
 }
 
-// POST /cover-scene { title, lyrics, sound, look, about } -> { scene }
-// What a release cover's picture shows, written by Claude from the song's
-// own lyrics and the songwriter's About me. The app's first try was the
-// title and the song's themes ("A scene of you were the weather, about
-// overlooked love") -- an idea, not a picture -- and FLUX painted a vague
-// blur the user called generic (2026-10-12). A concrete place, moment and
-// light gives the image model something to paint.
+// POST /cover-scene { title, lyrics, sound, about } -> { ideas: [{ kind,
+// look, scene, colours, space }], lettering, scene }
+// Four different pictures for a release cover, written by Claude from the
+// song's own lyrics and the songwriter's About me, to choose between, and
+// the lettering that suits the song. The app's first try was the title and
+// the song's themes ("A scene of you were the weather, about overlooked
+// love") -- an idea, not a picture -- and FLUX painted a vague blur the user
+// called generic (2026-10-12). One scene a song then drew the title: Fresh
+// Cup, Clean Slate was a cup, twice (2026-12-25). So there are four, of
+// different kinds, each with its own look, colours and place for the words.
+// `scene` is the first idea's, for an app that knows only the one.
 const MAX_SCENE_LYRICS = 4000;
+const MAX_COVER_SCENE = 600;
+const MAX_COVER_COLOURS = 160;
+const COVER_KINDS = ["closeup", "place", "figure", "abstract"];
+const COVER_LETTERING = ["wide", "serif", "poster", "quiet", "hand"];
 const COVER_SCENE_SCHEMA = {
   type: "object",
-  properties: { scene: { type: "string" } },
-  required: ["scene"],
+  properties: {
+    ideas: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: COVER_KINDS },
+          look: { type: "string", enum: Object.keys(RELEASE_COVER_LOOKS) },
+          scene: { type: "string" },
+          colours: { type: "string" },
+          space: { type: "string", enum: ["bottom", "top"] }
+        },
+        required: ["kind", "look", "scene", "colours", "space"],
+        additionalProperties: false
+      }
+    },
+    lettering: { type: "string", enum: COVER_LETTERING }
+  },
+  required: ["ideas", "lettering"],
   additionalProperties: false
 };
 const COVER_SCENE_PROMPT = [
-  "You describe the picture for a song's release cover, for an image model to paint. You get the song's title, its lyrics, what it sounds like, the look wanted, and About me: the songwriter's life in their own words.",
-  "Describe one concrete scene from the song itself: a real place, moment and light the lyrics point to -- what is in the frame, where the light comes from, the time of day and the weather. Things, places and light, not ideas: an image model can paint rain on a window on a Sunday morning, not overlooked love.",
-  "One clear subject, with calm space in the lower third where the title will go. No text, letters, signs or logos in the picture. No faces: people only as small or turned-away figures, if at all.",
-  "Use what the lyrics and About me say, and the everyday look of where they live; don't invent private details.",
-  "One or two sentences in English, under 400 characters. The reply is JSON: { \"scene\": \"...\" }."
+  "You art-direct square music release covers for Spotify. You get a song's title, its lyrics, what it sounds like, and About me: the songwriter's life in their own words. Give four different ideas for this song's cover, each described for an image model to paint, so the songwriter can choose between them.",
+  "Find the song's central feeling first; every idea has to carry it. The four, one of each kind, in this order: closeup -- one object or detail from the lyrics, seen large and near; place -- somewhere the song is set or points to, with nobody in it; figure -- one person, small or turned away, whose posture or position says what the song says; abstract -- the feeling as shape, colour and texture alone, with nothing recognisable in it.",
+  "The four must not look like one another: change the subject, the framing, the light, the colours and the look. If the title names an object, only one idea may show that object. Prefer the line in the lyrics nobody else would have written over the first picture the title brings to mind.",
+  "Describe things, places and light, not ideas: an image model can paint rain on a window on a Sunday morning, not overlooked love. For the abstract, describe the actual shapes, their edges, sizes and where they sit.",
+  "Design for a 64 x 64 pixel thumbnail: one dominant subject with a clear silhouette, filling a good part of the picture, set apart from a simple background by light or colour. At most two supporting details, only when they help tell this song's story. No busy streets, crowds or collections of objects. A figure is small beside its setting, yet still at least a quarter of the picture's height, dark on light or light on dark.",
+  "space says which end of the picture, the lower or upper two fifths, is left quiet for the title, set there later by the app: bottom or top. Choose what suits the composition, and use top at least once. Put the subject clear of it, and say in the scene where the subject sits. The quiet space is part of the scene -- sky, wall, water, table, shadow -- not a blank panel.",
+  "look is one of: painting (oil, visible brushwork), watercolour (loose, pale washes), photo (natural light), film (grainy 35mm), illustration (flat, a few bold shapes), print (screen print in two or three inks), abstract. Choose what suits the song and that idea; use at least three different looks across the four.",
+  "colours names two to four colours and which one leads, such as 'deep teal, with one warm ochre light'. Choose colours and light that match the lyrics' emotional direction, the sound as supporting context: openness and early light for a hopeful fresh start, no gloom just because the music is quiet, no forced sunshine for grief or doubt. Keep the weather and time of day the lyrics state. Golden hour and sunset are the default of every image model: use them only when the lyrics do.",
+  "Never turn the artist's name, a surname or a translated name into visual wordplay or a mascot. Include an object only when the lyrics call for it. About me is context, not a source of props: no laptop, coffee, local vehicles or landmarks unless the song names them. Don't invent private details.",
+  "No text, letters, signs, screens, labels or logos in any picture; leave out things that carry them, such as shopfronts, buses and number plates. No faces.",
+  "lettering is the title's type, chosen for the whole song: wide (broad modern sans, confident), serif (warm, literary, for folk and ballads), poster (tall heavy capitals, for bold hooks and upbeat songs), quiet (small, spaced, lots of air, for intimate or ambient songs), hand (handwritten, for letters, home recordings and lullabies).",
+  "Each scene is two concise sentences in English, under 420 characters: the subject, where it sits in the square and how near, the setting, the light. No song summary, no typography, no reasoning. The reply is JSON: { \"ideas\": [{ \"kind\", \"look\", \"scene\", \"colours\", \"space\" }, ...four], \"lettering\": \"...\" }."
 ].join("\n");
 
 async function handleCoverScene(request, env) {
@@ -852,12 +908,10 @@ async function handleCoverScene(request, env) {
   const title = cleanString(payload.title).slice(0, MAX_SONG_TITLE);
   const lyrics = cleanString(payload.lyrics).slice(0, MAX_SCENE_LYRICS);
   if (!lyrics) {
-    return jsonResponse({ error: "A scene is written from the lyrics, and this song has none." }, 400, request, env);
+    return jsonResponse({ error: "Ideas are written from the lyrics, and this song has none." }, 400, request, env);
   }
-  const look = RELEASE_COVER_LOOKS[cleanString(payload.look)] || RELEASE_COVER_LOOKS.painting;
   const lines = [
     "Title: " + (title || "(none)"),
-    "Look: " + look,
     "Sound: " + (cleanString(payload.sound).slice(0, 500) || "(not described)"),
     "",
     "About me:",
@@ -866,13 +920,29 @@ async function handleCoverScene(request, env) {
     "Lyrics:",
     lyrics
   ];
-  const asked = await askSongLabClaude(request, env, payload, "cover-scene", COVER_SCENE_PROMPT, lines, COVER_SCENE_SCHEMA, "low");
+  const asked = await askSongLabClaude(request, env, payload, "cover-scene", COVER_SCENE_PROMPT, lines, COVER_SCENE_SCHEMA, "medium");
   if (asked.response) return asked.response;
-  const scene = cleanString(asked.answer && asked.answer.scene).slice(0, 600);
-  if (!scene) {
-    return jsonResponse({ error: "Claude returned no scene. Try again." }, 502, request, env);
+  const answer = asked.answer || {};
+  const ideas = (Array.isArray(answer.ideas) ? answer.ideas : []).map(function (idea) {
+    const look = cleanString(idea && idea.look);
+    const kind = cleanString(idea && idea.kind);
+    return {
+      kind: COVER_KINDS.includes(kind) ? kind : "place",
+      look: RELEASE_COVER_LOOKS[look] ? look : "painting",
+      scene: cleanString(idea && idea.scene).slice(0, MAX_COVER_SCENE),
+      colours: cleanString(idea && idea.colours).slice(0, MAX_COVER_COLOURS),
+      space: idea && idea.space === "top" ? "top" : "bottom"
+    };
+  }).filter(function (idea) { return idea.scene; }).slice(0, COVER_KINDS.length);
+  if (!ideas.length) {
+    return jsonResponse({ error: "Claude returned no ideas. Try again." }, 502, request, env);
   }
-  return jsonResponse({ scene: scene }, 200, request, env);
+  const lettering = cleanString(answer.lettering);
+  return jsonResponse({
+    ideas: ideas,
+    lettering: COVER_LETTERING.includes(lettering) ? lettering : "wide",
+    scene: ideas[0].scene
+  }, 200, request, env);
 }
 
 // ─── Search by meaning ───────────────────────────────────────────────────────
@@ -1683,7 +1753,7 @@ async function callAnthropic(env, body) {
 // Days are UTC: they turn over at 8am in the Philippines. CLAUDE_DAILY_LIMIT
 // and LYRIA_DAILY_LIMIT vars override the budgets. If the count itself
 // fails, the call goes ahead: the cap is a safety net, not a gate.
-const DAILY_LIMITS = { claude: 1000, lyria: 20, cover: 20 };
+const DAILY_LIMITS = { claude: 1000, lyria: 20, cover: 40 };
 let usageTableMade = false;
 
 function claudeWeight(model) {
