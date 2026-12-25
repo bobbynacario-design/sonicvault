@@ -14,6 +14,7 @@ function vault() {
     getTrackById: id => ctx.tracks.find(t => t.id === id),
     getVaultTrack: id => ctx.getTrackById(id),
     getPlaylistById: id => ctx.playlists.find(p => p.id === id),
+    getPlaylistTracks: pl => (pl.trackIds || []).map(id => ctx.getTrackById(id)).filter(Boolean),
     mergedTrackFields: (a,b) => ({ plays: a.plays + b.plays }),
     persistTracks: () => ctx.writes.push('tracks'),
     persistPlaylists: () => ctx.writes.push('playlists'),
@@ -22,6 +23,7 @@ function vault() {
     refreshAll() {}, invalidateVisualWaveform() {}
   });
   ctx.window = ctx;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/data/covers.js'), 'utf8'), ctx);
   for (const name of ['recycle','share','library','playlists','tidy']) {
     const file = path.join(__dirname, '../js/features', name + '.js');
     vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file });
@@ -110,6 +112,34 @@ test('automatic refresh cannot republish a link during revocation', async () => 
   release(true);
   await pending;
   assert.equal(v.revokingShares.size, 0);
+});
+
+test('a new cover goes out once to the shared playlists that hold the song', async () => {
+  const v = vault();
+  const cover = 'https://res.cloudinary.com/dtw4em0ob/image/upload/v1/sonicvault-bob/audio/c.jpg';
+  const store = {}, sent = [];
+  v.localStorage = { getItem: k => store[k] || null, setItem: (k, x) => { store[k] = x; } };
+  v.hashString = s => s;
+  v.fbOwnerUser = {};
+  v.svVaultSettingsLoaded = true;
+  v.tracks[0].shared = false;              // the song's own page is not what is tested here
+  v.buildPlaylistSharePayload = pl => ({ id: pl.id });
+  v.fbPublishShare = async (kind, id) => { sent.push(kind + ':' + id); };
+  v.playlists.push({ id: 'private', trackIds: ['a'] }, { id: 'other', shared: true, trackIds: ['b'] });
+  const refresh = async () => { v.refreshSharedTracks(); await new Promise(setImmediate); };
+  await refresh();
+  assert.deepEqual(sent, [], 'playlists without a chosen cover are not resent');
+  v.tracks[0].coverURL = cover;
+  await refresh();
+  await refresh();
+  assert.deepEqual(sent, ['playlist:p']);
+  v.fbPublishShare = async () => { throw Error('offline'); };
+  v.console.warn = () => {};
+  v.tracks[0].coverURL = cover.replace('c.jpg', 'd.jpg');
+  await refresh();
+  v.fbPublishShare = async (kind, id) => { sent.push(kind + ':' + id); };
+  await refresh();
+  assert.deepEqual(sent, ['playlist:p', 'playlist:p'], 'a failed one is sent again');
 });
 
 test('permission denial stops retries and leaves the action available', async () => {

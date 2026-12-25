@@ -50,10 +50,12 @@ test('backup validation rejects unsafe identities, broken song details and malfo
     ...['','a/b','__proto__','constructor','..'].map(id=>({tracks:[{id}]})),
     {tracks:[{id:'a',title:{}}]}, {tracks:[{id:'a',audioURL:'javascript:alert(1)'}]},
     {tracks:[{id:'a',audioData:'data:text/html,bad'}]}, {tracks:[{id:'a',instrumentalURL:'http://'}]},
+    {tracks:[{id:'a',coverURL:7}]}, {tracks:[{id:'a',coverURL:'https://example.com/a.jpg'}]},
     {playlists:[{id:'p',trackIds:'a'}]}, {playlists:[{id:'p',trackIds:[null]}]},
     {playlists:[{id:'p',tracks:[null]}]}, {playlists:[{id:'p',rules:[]}]}
   ]) assert.ok(g.validateBackup({...ok,...patch}),JSON.stringify(patch));
   assert.equal(g.validateBackup({...ok,tracks:[{id:'legacy',audioData:'data:audio/mp3;base64,YQ=='}]}),'');
+  assert.equal(g.validateBackup({...ok,tracks:[{id:'a',coverURL:'https://res.cloudinary.com/x/image/upload/v1/a.jpg',coverAt:5}]}),'');
   assert.equal(g.validateBackup({...ok,playlists:[{id:'smart',rules:{genre:'pop'}}]}),'');
 });
 

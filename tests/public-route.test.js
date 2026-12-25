@@ -30,6 +30,7 @@ function loadRoutes(pathname, lookup) {
     getPlaylistById: () => null,
     lookups: [],
     renders: [],
+    scheduleSongCovers: noop,
   };
   g.window = g;
   g.history.pushState = g.history.replaceState = (state, title, url) => { g.location.pathname = url; };

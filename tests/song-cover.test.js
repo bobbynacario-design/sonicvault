@@ -40,10 +40,14 @@ function app(store = {}, images = new Map()) {
     getVaultTrack(id) { return id === track.id ? track : null; },
     attr(value) { return value; },
     showToast(message) { ctx.toast = message; },
-    _currentTrack: null, _aiConfig: null
+    _currentTrack: null, _aiConfig: null, _coverDemoActive: false,
+    tracks: [track], navigator: { onLine: true },
+    // Not signed in: covers stay on the device (tests/song-covers.test.js has the rest).
+    syncOwnerReady: () => false, getPublicTrackPool: () => []
   });
-  for (const file of ["artwork", "release-cover"]) {
-    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/features/" + file + ".js"), "utf8"), ctx);
+  ctx.window.addEventListener = () => {};
+  for (const file of ["data/covers", "features/artwork", "features/release-cover", "features/song-covers"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/" + file + ".js"), "utf8"), ctx);
   }
   ctx.paletteFromBlob = async () => ({ a: "#123456", b: "#234567", c: "#345678", angle: 30 });
   ctx.drawReleaseCover = async () => { ctx.drawn = true; };
@@ -120,4 +124,34 @@ test("applying requires a picture and cannot apply to a different song after swi
   await ctx.applyReleaseCoverToSong();
   assert.equal(images.size, 0);
   assert.equal(ctx.toast, undefined);
+});
+
+test("the dialog says when a cover is only on this device, and why", async () => {
+  const { ctx, track } = app();
+  ctx._releaseCover = { id: track.id, image: {}, busy: false };
+  await ctx.applyReleaseCoverToSong();
+  await new Promise(setImmediate);
+  assert.match(ctx._releaseCover.note, /only on this device\. Sign in to save it online/);
+  ctx.syncOwnerReady = () => true;
+  ctx.navigator.onLine = false;
+  assert.match(ctx.songCoverNote(track.id), /when you’re connected again/);
+  ctx.navigator.onLine = true;
+  ctx._songCovers.errors.t1 = "Upload limit reached.";
+  assert.match(ctx.songCoverNote(track.id), /keep trying.*Upload limit reached\.$/);
+  track.coverURL = "https://res.cloudinary.com/dtw4em0ob/image/upload/v1/a.jpg";
+  track.coverAt = Date.now() + 1000;
+  assert.equal(ctx.songCoverNote(track.id), "");
+});
+
+test("a cover too big for the picture host is saved a little smaller", async () => {
+  const { ctx, track, fields, images } = app();
+  const asked = [];
+  fields["release-cover-canvas"].toBlob = (callback, type, quality) => {
+    asked.push(quality);
+    callback(new Blob([new Uint8Array(quality > 0.9 ? 9600000 : 5)], { type }));
+  };
+  ctx._releaseCover = { id: track.id, image: {}, busy: false };
+  await ctx.applyReleaseCoverToSong();
+  assert.deepEqual(asked, [0.92, 0.8]);
+  assert.equal([...images.values()][0].size, 5);
 });

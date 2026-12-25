@@ -43,6 +43,9 @@ function makeTrackSnapshot(track, full) {
     duration: Number(track.duration || 0),
     audioURL: track.audioURL || '',
     coverStyle: getCoverStyle(track),
+    // The cover chosen for the song; without one, the file's own picture shows.
+    coverURL: songCoverURL(track),
+    coverAt: songCoverAt(track),
     loudness: getRealPeaksForTrack(track),
     plays: Number(track.plays || 0),
     created: track.created || '',
@@ -428,7 +431,14 @@ function trackShareSignature(track) {
     getTrackAITags(track).join(','), getTrackLyrics(track),
     sync ? sync.key + sync.at + sync.source + (sync.words ? sync.words.length : 0) : '',
     tr ? tr.lang + tr.at : '', getRealPeaksForTrack(track).length, String(track.songStory || ''), String(track.instrumentalURL || '')
-  ].join('|'));
+  ].concat(songCoverURL(track) || []).join('|'));
+}
+
+// The covers a shared playlist shows. '' while no song in it has a chosen
+// one, so playlists shared before covers were kept online aren't resent.
+function playlistCoverSignature(pl) {
+  var covers = getPlaylistTracks(pl).map(songCoverURL);
+  return covers.some(Boolean) ? hashString(covers.join('|')) : '';
 }
 
 function loadShareSignatures() {
@@ -436,8 +446,12 @@ function loadShareSignatures() {
 }
 
 function rememberShareSignature(track) {
+  saveShareSignature(track.id, trackShareSignature(track));
+}
+
+function saveShareSignature(id, signature) {
   var sigs = loadShareSignatures();
-  sigs[track.id] = trackShareSignature(track);
+  sigs[id] = signature;
   try { localStorage.setItem('sv_share_sigs', JSON.stringify(sigs)); } catch (e) {}
 }
 
@@ -455,6 +469,15 @@ function refreshSharedTracks() {
     window.fbPublishShare('track', track.id, buildTrackSharePayload(track)).then(function() {
       rememberShareSignature(track);
     }).catch(function(e) { console.warn('Share refresh failed for', track.id, e); });
+  });
+  // A shared playlist holds its own copy of each song, so a new cover has to
+  // go there too. Other edits reach it when the playlist is next saved.
+  playlists.filter(function(pl) { return pl && pl.shared && !pl.rules; }).forEach(function(pl) {
+    var signature = playlistCoverSignature(pl);
+    if (revokingShares.has('playlist:' + pl.id) || (sigs[pl.id] || '') === signature) return;
+    window.fbPublishShare('playlist', pl.id, buildPlaylistSharePayload(pl)).then(function() {
+      saveShareSignature(pl.id, signature);
+    }).catch(function(e) { console.warn('Share refresh failed for', pl.id, e); });
   });
 }
 

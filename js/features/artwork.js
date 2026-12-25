@@ -6,8 +6,9 @@
 // Storage, its palette and a "checked" mark in localStorage. Lyrics are the
 // track's own content, so they are saved to the vault -- but only into a
 // track whose lyrics are empty, never over lyrics someone has written.
-// A finished release cover selected with "Use as song cover" is also
-// device-local, stored separately so it wins over the file's picture.
+// A finished release cover selected with "Use as song cover" is stored
+// separately, so it wins over the file's picture. It belongs to the song:
+// js/features/song-covers.js keeps it online and on every device.
 
 var ART_CACHE_NAME = 'sv-art-v1';   // sw.js keeps this cache when it activates
 var ART_PROBE_PARAM = 'sv-art';     // sw.js passes these requests straight through
@@ -50,31 +51,48 @@ function getSongCoverIndex() {
   return _songCoverIndex;
 }
 
-// Store the finished release artwork separately from embedded art. Scans
+// Keep a chosen cover on this device, separately from embedded art. Scans
 // may still read lyrics and Suno stamps, but cannot overwrite this choice.
-async function useSongCoverBlob(trackId, blob) {
+// `about` is what the index records with it: when it was chosen, and its
+// address once it is online. stillWanted() is asked after the slow parts, so
+// a download cannot replace a cover picked while it was running.
+async function storeSongCover(trackId, blob, about, stillWanted) {
   if (!('caches' in window)) throw new Error('This browser cannot save song covers.');
   var palette = await paletteFromBlob(blob);
   var cache = await caches.open(ART_CACHE_NAME);
   // A fresh key keeps the previous selection intact if saving fails.
   var key = songCoverCacheKey(trackId) + '/' + Date.now() + '-' + Math.random().toString(36).slice(2);
   await cache.put(key, new Response(blob, { headers:{ 'Content-Type':blob.type } }));
-  var index = getSongCoverIndex();
-  var previous = index[trackId];
-  var next = Object.assign({}, index);
-  next[trackId] = { key:key, palette:palette };
+  if (stillWanted && !stillWanted()) {
+    await cache.delete(key).catch(function() {});
+    return false;
+  }
+  var previous = getSongCoverIndex()[trackId];
   try {
-    localStorage.setItem('sv_song_covers', JSON.stringify(next));
+    setSongCoverEntry(trackId, Object.assign({ key:key, palette:palette }, about));
   } catch (e) {
     await cache.delete(key).catch(function() {});
     throw new Error('The song cover could not be saved on this device.');
   }
-  _songCoverIndex = next;
   if (_songCoverURLs[trackId]) URL.revokeObjectURL(_songCoverURLs[trackId]);
   _songCoverURLs[trackId] = URL.createObjectURL(blob);
   delete _artDataURLs[trackId];
   paintArt(trackId);
   if (previous && previous.key) await cache.delete(previous.key).catch(function() {});
+  return true;
+}
+
+// Throws when the browser's storage is full, leaving the index as it was.
+function setSongCoverEntry(trackId, entry) {
+  var next = Object.assign({}, getSongCoverIndex());
+  next[trackId] = entry;
+  localStorage.setItem('sv_song_covers', JSON.stringify(next));
+  _songCoverIndex = next;
+}
+
+// The finished cover, full size, until it is online (js/features/song-covers.js).
+function useSongCoverBlob(trackId, blob) {
+  return storeSongCover(trackId, blob, { at:Date.now() });
 }
 
 // Art the track is known to have, whether or not its image is loaded yet.

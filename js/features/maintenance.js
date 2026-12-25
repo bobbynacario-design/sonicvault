@@ -192,24 +192,54 @@ function renderVaultZip() {
   status.textContent = job ? job.progress : _vaultZipMessage;
 }
 
-async function readBackupAudio(file,signal) {
+async function readBackupFile(file,signal) {
   var controller = new AbortController();
   var stop = function() { controller.abort(); };
   var timer = setTimeout(stop,180000);
   signal.addEventListener('abort',stop);
   try {
     var response = await fetch(file.url,{ signal:controller.signal, credentials:'omit' });
-    if (response.status !== 200 || audioResponseStatus(response) !== 'ok') throw Error();
+    var usable = file.cover ? /^image\//i.test(response.headers.get('Content-Type') || '') : audioResponseStatus(response) === 'ok';
+    if (response.status !== 200 || !usable) throw Error();
     var blob = await response.blob();
     var size = Number(response.headers.get('Content-Length'));
     if (!blob.size || (size > 0 && !response.headers.has('Content-Encoding') && size !== blob.size)) throw Error();
     return blob;
   } catch (e) {
-    throw Error('Could not download “' + file.title + '”. Check the audio or connection and retry.');
+    var kept = file.cover && !signal.aborted ? await keptBackupCover(file).catch(function() { return null; }) : null;
+    if (kept) return kept;
+    throw Error('Could not download ' + (file.cover ? 'the cover of ' : '') + '“' + file.title + '”. Check the ' + (file.cover ? '' : 'audio or ') + 'connection and retry.');
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort',stop);
   }
+}
+
+// The copy of a cover this device shows, for a backup the picture host did
+// not answer: smaller than the original, but better than no cover.
+async function keptBackupCover(file) {
+  var entry = getSongCoverIndex()[file.uses[0].id];
+  if (!entry || entry.src !== file.url) return null;
+  var kept = await (await caches.open(ART_CACHE_NAME)).match(entry.key);
+  return kept ? kept.blob() : null;
+}
+
+// Give covers that are not online yet a minute to get there. Cancelling the
+// backup does not have to wait for them.
+function sendWaitingCovers(signal) {
+  return new Promise(function(resolve) {
+    var timer = setTimeout(resolve,60000);
+    function done() { clearTimeout(timer); resolve(); }
+    signal.addEventListener('abort',done,{ once:true });
+    syncSongCovers().then(done,done);
+  });
+}
+
+// Covers go into a backup by the address saved with the song.
+function backupCoverGap() {
+  var waiting = songCoversWaiting().length;
+  return !waiting ? '' : waiting === 1 ? ' One cover isn’t online yet, so it’s not in this backup.'
+    : ' ' + waiting + ' covers aren’t online yet, so they’re not in this backup.';
 }
 
 async function exportAudioBackup() {
@@ -220,16 +250,19 @@ async function exportAudioBackup() {
   var signal = job.controller.signal;
   renderVaultZip();
   try {
+    if (songCoversWaiting().length) await sendWaitingCovers(signal);
+    signal.throwIfAborted();
+    var gap = backupCoverGap();
     var snapshot = JSON.parse(JSON.stringify(buildVaultBackup()));
     var blob = await vaultAudioArchive(snapshot,async function(file,index,total) {
       job.progress = 'Downloading ' + index + ' of ' + total + ' · ' + file.title;
       renderVaultZip();
-      return readBackupAudio(file,signal);
+      return readBackupFile(file,signal);
     },signal);
     if (signal.aborted || uid !== maintenanceOwner()) throw Error('Backup interrupted.');
     downloadBlob('sonicvault-audio-' + backupStamp() + '.zip','application/zip',blob);
     rememberBackup('zip');
-    _vaultZipMessage = 'Backup prepared · ' + formatFileSize(blob.size) + '. Check your downloads.';
+    _vaultZipMessage = 'Backup prepared · ' + formatFileSize(blob.size) + '. Check your downloads.' + gap;
   } catch (e) {
     _vaultZipMessage = signal.aborted ? 'Backup cancelled.' : 'No ZIP created. ' + e.message;
   } finally {

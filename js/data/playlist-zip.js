@@ -17,8 +17,16 @@ function playlistZipName(track, index, mime) {
     'audio/webm':'webm', 'audio/aac':'aac' }[mime];
   var match = /\.(mp3|wav|m4a|flac|ogg|aac|webm|opus|aiff?)$/i.exec(String(track.audioURL).split(/[?#]/)[0])
     || /\.(mp3|wav|m4a|flac|ogg|aac|webm|opus|aiff?)$/i.exec(track.fileName || '');
-  var title = Array.from(String(track.title || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 56).join('');
-  return String(index + 1).padStart(3, '0') + ' - ' + (title || 'Untitled') + '.' + (ext || (match && match[1]) || 'audio');
+  return zipSongName(track.title, index) + '.' + (ext || (match && match[1]) || 'audio');
+}
+
+function zipSongName(title, index) {
+  var clean = Array.from(String(title || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 56).join('');
+  return String(index + 1).padStart(3, '0') + ' - ' + (clean || 'Untitled');
+}
+
+function coverZipName(file, index, mime) {
+  return zipSongName(file.title, index) + '.' + ({ 'image/png':'png', 'image/webp':'webp' }[mime] || 'jpg');
 }
 
 async function playlistArchive(items, readAudio, signal) {

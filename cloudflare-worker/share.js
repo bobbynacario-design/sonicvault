@@ -7,7 +7,8 @@
 //   GET /s/track/:id         a page with the track's title, description and
 //   GET /s/playlist/:id      cover in its meta tags; people are sent on to
 //                            the app by script, bots stop here
-//   GET /s/art/:kind/:id     the cover itself, read from the MP3's ID3 tag
+//   GET /s/art/:kind/:id     the cover itself: the one chosen for the song,
+//                            else the picture in the MP3's ID3 tag
 //
 // They read only the world-readable share records the app publishes
 // (sonicvault-public-*), through Firestore's REST API with no credentials,
@@ -19,6 +20,7 @@ import { id3TagLength, findEmbeddedArt } from "./id3.js";
 const KINDS = { track: "sonicvault-public-tracks", playlist: "sonicvault-public-playlists" };
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 const AUDIO_PREFIX = "https://res.cloudinary.com/dtw4em0ob/";
+const IMAGE_PREFIX = AUDIO_PREFIX + "image/upload/";
 const HEAD_BYTES = 65536;
 const MAX_TAG_BYTES = 1024 * 1024;
 const DEFAULT_APP_URL = "https://bobbynacario-design.github.io/sonicvault";
@@ -139,12 +141,44 @@ export function buildSharePage(info) {
 }
 
 // ── Cover ──────────────────────────────────────────────────────────────
-// The audio file the cover is read from: the track's own, or a playlist's
-// first track's. Only the vault's Cloudinary folder.
+// The song whose cover stands for the share: the track itself, or a
+// playlist's first one with audio. Only the vault's Cloudinary folder.
+function coverTrack(kind, data) {
+  if (!data) return null;
+  const candidates = kind === "playlist" ? (Array.isArray(data.tracks) ? data.tracks : []) : [data];
+  return candidates.find(function (t) { return t && typeof t.audioURL === "string" && t.audioURL.indexOf(AUDIO_PREFIX) === 0; }) || null;
+}
+
+// The audio file an embedded cover is read from.
 export function coverSourceURL(kind, data) {
-  if (!data) return "";
-  const candidates = kind === "playlist" ? (Array.isArray(data.tracks) ? data.tracks : []).map(function (t) { return t && t.audioURL; }) : [data.audioURL];
-  return candidates.find(function (url) { return typeof url === "string" && url.indexOf(AUDIO_PREFIX) === 0; }) || "";
+  const track = coverTrack(kind, data);
+  return track ? track.audioURL : "";
+}
+
+// The cover the owner chose in the app, in the size previews use; "" when
+// there is none.
+export function chosenCoverURL(kind, data) {
+  const track = coverTrack(kind, data);
+  const url = track && typeof track.coverURL === "string" ? track.coverURL : "";
+  if (url.indexOf(IMAGE_PREFIX) !== 0 || /[?#\s]|\.\./.test(url)) return "";
+  return IMAGE_PREFIX + "c_limit,w_1200,q_auto:good,f_jpg/" + url.slice(IMAGE_PREFIX.length);
+}
+
+// Preview services keep a picture by its address, so a newly chosen cover
+// needs a new one.
+export function coverVersion(kind, data) {
+  const track = coverTrack(kind, data);
+  const at = chosenCoverURL(kind, data) ? Number(track.coverAt) : 0;
+  return Number.isSafeInteger(at) && at > 0 ? "?v=" + at : "";
+}
+
+async function chosenCover(url) {
+  const response = await fetch(url);
+  const type = response.headers.get("Content-Type") || "";
+  if (!response.ok || !/^image\//i.test(type)) throw new Error("cover " + response.status);
+  return new Response(response.body, {
+    headers: { "Content-Type": type, "Cache-Control": "public, max-age=86400" }
+  });
 }
 
 async function readAudioHead(url) {
@@ -193,6 +227,14 @@ export async function handleShareRoute(request, env, url) {
   }
 
   if (isArt) {
+    const chosen = chosenCoverURL(kind, data);
+    if (chosen) {
+      try {
+        return await chosenCover(chosen);
+      } catch (err) {
+        // fall through to the picture in the song file
+      }
+    }
     const source = coverSourceURL(kind, data);
     if (source) {
       try {
@@ -214,7 +256,7 @@ export async function handleShareRoute(request, env, url) {
     title: info.title,
     description: info.description,
     url: url.origin + "/s/" + kind + "/" + encodeURIComponent(id),
-    image: url.origin + "/s/art/" + kind + "/" + encodeURIComponent(id),
+    image: url.origin + "/s/art/" + kind + "/" + encodeURIComponent(id) + coverVersion(kind, data),
     target: appTarget(appURL, kind, id)
   });
   return new Response(page, {

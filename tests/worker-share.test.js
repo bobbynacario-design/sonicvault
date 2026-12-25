@@ -124,6 +124,47 @@ test("only the vault's own Cloudinary audio is ever read for a cover", async () 
   assert.equal(share.coverSourceURL("playlist", { tracks: [{ audioURL: "http://res.cloudinary.com/dtw4em0ob/x" }, { audioURL: AUDIO }] }), AUDIO);
 });
 
+const COVER = "https://res.cloudinary.com/dtw4em0ob/image/upload/v7/sonicvault-bob/audio/cov.jpg";
+const COVER_COPY = "https://res.cloudinary.com/dtw4em0ob/image/upload/c_limit,w_1200,q_auto:good,f_jpg/v7/sonicvault-bob/audio/cov.jpg";
+
+test("the cover chosen in the app is the preview's picture, under an address that changes with it", async () => {
+  const share = await load("cloudflare-worker/share.js");
+  const song = { ...SHARES["sonicvault-public-tracks/t-1"], id: "t-2", coverURL: COVER, coverAt: 1798163942000 };
+  SHARES["sonicvault-public-tracks/t-2"] = song;
+  SHARES["sonicvault-public-playlists/pl-2"] = { id: "pl-2", kind: "playlist", name: "Mix", tracks: [{ id: "t-9" }, song] };
+  try {
+    const calls = stubFetch();
+    const files = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => (String(url) === COVER_COPY ? new Response("chosen", { headers: { "Content-Type": "image/jpeg" } }) : files(url, opts));
+    for (const [kind, id] of [["track", "t-2"], ["playlist", "pl-2"]]) {
+      const html = await (await get(share, "/s/" + kind + "/" + id)).text();
+      assert.ok(html.includes('og:image" content="https://w.example/s/art/' + kind + "/" + id + '?v=1798163942000"'), kind);
+      const art = await get(share, "/s/art/" + kind + "/" + id + "?v=1798163942000");
+      assert.equal(await art.text(), "chosen");
+      assert.equal(art.headers.get("Content-Type"), "image/jpeg");
+    }
+    assert.ok(!calls.some((c) => c.url === AUDIO), "the song file is not read");
+    // The picture host fails, or answers with a page: the song file's own picture.
+    for (const answer of [() => new Response("no", { status: 404 }), () => new Response("<p>", { headers: { "Content-Type": "text/html" } })]) {
+      globalThis.fetch = async (url, opts) => (String(url) === COVER_COPY ? answer() : files(url, opts));
+      assert.deepEqual([...new Uint8Array(await (await get(share, "/s/art/track/t-2")).arrayBuffer())], JPEG);
+    }
+  } finally {
+    delete SHARES["sonicvault-public-tracks/t-2"];
+    delete SHARES["sonicvault-public-playlists/pl-2"];
+  }
+});
+
+test("only the vault's own pictures are fetched as chosen covers", async () => {
+  const share = await load("cloudflare-worker/share.js");
+  const chosen = (coverURL, coverAt) => [share.chosenCoverURL("track", { audioURL: AUDIO, coverURL, coverAt }), share.coverVersion("track", { audioURL: AUDIO, coverURL, coverAt })];
+  assert.deepEqual(chosen(COVER, 5), [COVER_COPY, "?v=5"]);
+  for (const bad of [undefined, 7, "https://evil.example/a.jpg", COVER.replace("dtw4em0ob", "someone"), COVER.replace("image", "video"), COVER + "?x=1", COVER.replace("v7", "..")]) {
+    assert.deepEqual(chosen(bad, 5), ["", ""], String(bad));
+  }
+  assert.equal(chosen(COVER, "5\"><script>")[1], "");
+});
+
 test("the share-only worker serves previews, sends the bare domain to the app, and nothing else", async () => {
   const worker = (await load("cloudflare-worker/share-worker.js")).default;
   stubFetch();

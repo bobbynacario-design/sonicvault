@@ -22,6 +22,7 @@ window.refreshAll = function() {
   renderSyncBanner();
   renderBackupPanel();
   renderRouteAwareView(true);
+  scheduleSongCovers(300);
   scheduleArtSweep(2000);
 };
 
@@ -47,7 +48,7 @@ scheduleRetry();
 
 // Cached cover art paints over the generated covers as soon as it is read
 // back; tracks not yet checked are probed once things have settled.
-loadCachedArt();
+loadCachedArt().then(function() { scheduleSongCovers(500); });
 scheduleArtSweep(5000);
 
 // Backfill real waveforms for any tracks still missing decoded peaks,

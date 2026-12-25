@@ -200,6 +200,7 @@ function ensurePublicRouteData() {
     window._publicShareData = payload;
     if (!payload) _publicRouteMissed = routeKey;
     renderRouteAwareView(true);
+    scheduleSongCovers(0);
   }).catch(function(err) {
     _publicRouteLoading = false;
     _publicRoutePayload = null;

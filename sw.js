@@ -101,6 +101,7 @@ var SHELL_ASSETS = [
   './js/features/tidy.js',
   './js/features/release.js',
   './js/features/release-cover.js',
+  './js/features/song-covers.js',
   './js/features/costs.js',
   './js/features/playlists.js',
   './js/features/offline.js',

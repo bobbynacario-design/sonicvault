@@ -32,7 +32,7 @@ function exportVault() {
   var text = JSON.stringify(buildVaultBackup(), null, 2);
   downloadBlob('sonicvault-' + backupStamp() + '.json', 'application/json', text);
   if (typeof rememberBackup === 'function') rememberBackup('json');
-  showToast('Exported vault (' + formatFileSize(text.length) + ')');
+  showToast('Exported vault (' + formatFileSize(text.length) + ').' + backupCoverGap());
 }
 
 function exportPlaylistM3U(id) {

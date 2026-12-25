@@ -133,7 +133,8 @@ async function openReleaseCover(id) {
     + '<input class="form-input" id="rc-artist" maxlength="120" value="' + attr(artist) + '" oninput="scheduleReleaseCoverDraw()" onchange="setReleaseArtistName(this.value)"></div>'
     + '<div class="release-cover-actions"><button type="button" class="sec-action primary" id="rc-apply" onclick="applyReleaseCoverToSong()" disabled>Use as song cover</button>'
     + '<button type="button" class="sec-action" id="rc-download" onclick="downloadReleaseCover()">Download 3000 × 3000 JPEG</button></div>'
-    + '<p class="week-note">Use as song cover updates the library and player on this device.</p>';
+    + '<p class="week-note">Use as song cover shows it on all your devices and share links, and keeps it in your backups.</p>';
+  _releaseCover.note = songCoverNote(id);
   openModal('modal-release-cover');
   renderReleaseCoverIdeas();
   renderReleaseCoverPictures();
@@ -656,14 +657,17 @@ async function applyReleaseCoverToSong() {
     if (_releaseCover.id !== id || _releaseCover.image !== image) return;
     var canvas = document.getElementById('release-cover-canvas');
     if (!canvas) return;
-    var blob = await new Promise(function(resolve) { canvas.toBlob(resolve, 'image/jpeg', 0.92); });
+    var blob = await releaseCoverJPEG(canvas, 0.92);
+    // The picture host takes files up to 10MB; a grainy photo can pass that.
+    if (blob && blob.size > 9.5e6) blob = await releaseCoverJPEG(canvas, 0.8);
     if (!blob) throw new Error('The cover could not be saved.');
     if (_releaseCover.id !== id || _releaseCover.image !== image || !getVaultTrack(id)) return;
     saveReleaseCoverMeta(id, releaseCoverWordsMeta());
     await useSongCoverBlob(id, blob);
     if (typeof renderLibraryHealth === 'function') renderLibraryHealth();
-    if (_releaseCover.id === id) _releaseCover.note = 'Song cover updated in the library and player on this device.';
+    if (_releaseCover.id === id) _releaseCover.note = 'Song cover updated. Saving it online…';
     showToast('Song cover updated');
+    putReleaseCoverOnline(id);
   } catch (e) {
     if (_releaseCover.id === id) {
       _releaseCover.error = true;
@@ -675,6 +679,29 @@ async function applyReleaseCoverToSong() {
       renderReleaseCoverNote();
     }
   }
+}
+
+function releaseCoverJPEG(canvas, quality) {
+  return new Promise(function(resolve) { canvas.toBlob(resolve, 'image/jpeg', quality); });
+}
+
+// The cover is on this device by now. Send it on, and say how that went
+// should the dialog still be open on the same song.
+async function putReleaseCoverOnline(id) {
+  var note = _releaseCover.note;
+  await syncSongCovers(id);
+  if (_releaseCover.id !== id || _releaseCover.note !== note) return;
+  _releaseCover.note = songCoverNote(id) || 'Song cover saved. It shows on all your devices and share links.';
+  renderReleaseCoverNote();
+}
+
+// What to say about a cover that is only on this device so far.
+function songCoverNote(id) {
+  if (!songCoversWaiting().some(function(track) { return track.id === id; })) return '';
+  if (!syncOwnerReady()) return 'This song’s cover is only on this device. Sign in to save it online.';
+  if (navigator.onLine === false) return 'This song’s cover is only on this device. It’ll be saved online when you’re connected again.';
+  return 'This song’s cover is only on this device so far. SonicVault will keep trying to save it online.'
+    + (_songCovers.errors[id] ? ' ' + _songCovers.errors[id] : '');
 }
 
 function downloadReleaseCover() {

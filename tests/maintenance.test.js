@@ -52,7 +52,10 @@ function browser() {
     tracks:[{...song}],playlists:[],deletedTracks:[],deletedPlaylists:[],projectList:()=>[{id:'project'}],
     Blob,backupPreview,sameBackupValue,openModal:id=>{v.open=id;},closeModal:()=>{v.open=null;},
     BACKUP_FORMAT,validateBackup,readVaultZipMetadata,validSongProjects:()=>true,stripVaultSecrets,appSettings:{artistName:'Example',aiWorker:{token:'SECRET'}},
-    vaultAudioArchive,vaultAudioFiles,healthReport,cloudAudioUsage,trackHasArt:()=>true,
+    vaultAudioArchive,vaultAudioFiles,vaultCoverFiles,healthReport,
+    songCoversWaiting:()=>v.waiting||[],syncSongCovers:async()=>{v.coverSyncs=(v.coverSyncs||0)+1;},getSongCoverIndex:()=>v.covers||{},
+    ART_CACHE_NAME:'art',caches:{open:async()=>({match:async key=>v.kept&&v.kept[key]})},
+    cloudAudioUsage,trackHasArt:()=>true,
     _routeState:{mode:'app'},_coverDemoActive:false,fbOwnerUser:{uid:'owner'},navigator:{onLine:true},
     _aiConfig:null,getPendingWriteKeys:()=>[],summarizeCosts,costInt:n=>String(n),fmtUsd,
     esc,attr,formatFileSize,backupStamp,AbortController,fetch:async()=>audio(),audioResponseStatus,
@@ -481,4 +484,94 @@ test('oversized projects, damaged recordings and unreadable files never expose a
   }
   assert.match(v.messages[1],/Damaged audio/);
   assert.match(v.messages.at(-1),/storage limit/);
+});
+
+// ── Covers in the audio ZIP ──
+const coverURL='https://res.cloudinary.com/dtw4em0ob/image/upload/v1/sonicvault-bob/audio/cov.jpg';
+const picture=(text='picture')=>new Response(text,{headers:{'Content-Type':'image/jpeg'}});
+const covered=()=>[{...song,coverURL,coverAt:5},{...other,coverURL,coverAt:5},{...other,id:'c',title:'Plain',audioURL:url+'?v=3'}];
+
+test('the audio ZIP holds each chosen cover once, at full size, and passes its own check on restore',async()=>{
+  const v=browser();
+  v.tracks=covered();
+  const asked=[];
+  v.fetch=async src=>{asked.push(src);return src===coverURL?picture():audio();};
+  await v.exportAudioBackup();
+  assert.equal(v.coverSyncs,undefined,'nothing waiting, nothing to send');
+  assert.deepEqual(asked.filter(src=>src===coverURL),[coverURL],'the original address, not the small copy');
+  const zip=v.downloads[0][2];
+  const text=await zip.text();
+  assert.match(text,/covers\/001 - First\.jpg/);
+  assert.match(text,/"role": "cover"/);
+  const seen=[];
+  const data=await readVaultZipMetadata(zip,{verifyAudio:true,progress:(i,n)=>seen.push(i+'/'+n)});
+  assert.equal(data.tracks[0].coverURL,coverURL);
+  assert.deepEqual(seen,['1/4','2/4','3/4','4/4']);
+  await v.restoreVault([new File([zip],'vault.zip')]);
+  assert.match(v.nodes['restore-report'].innerHTML,/3 audio files and 1 cover verified/);
+});
+
+test('a damaged cover is caught, and a ZIP from before covers were bundled is still accepted',async()=>{
+  const snapshot={app:'sonicvault',tracks:covered(),playlists:[]};
+  const zip=await vaultAudioArchive(snapshot,async file=>(file.cover?picture('good cover'):audio()).blob());
+  const bytes=new Uint8Array(await zip.arrayBuffer());
+  const at=Buffer.from(bytes).indexOf('good cover');
+  bytes[at]^=1;
+  await assert.rejects(readVaultZipMetadata(new Blob([bytes]),{verifyAudio:true}),/Damaged cover in the ZIP/);
+  const files=vaultAudioFiles(snapshot.tracks);
+  const blobs=await Promise.all(files.map(()=>audio().blob()));
+  const names=files.map((f,i)=>'audio/'+playlistZipName({title:f.title,audioURL:f.url,fileName:f.fileName},i,'audio/mpeg'));
+  const json=d=>new Blob([JSON.stringify(d)]);
+  const older=await storedArchive(files.length+2,async i=>i===0?{name:'vault.json',blob:json(snapshot)}
+    :i>files.length?{name:'audio-index.json',blob:json(files.map((f,n)=>({path:names[n],bytes:blobs[n].size,uses:f.uses})))}
+    :{name:names[i-1],blob:blobs[i-1]});
+  assert.equal((await readVaultZipMetadata(older,{verifyAudio:true})).tracks.length,3);
+  const v=browser();
+  await v.restoreVault([new File([older],'vault.zip')]);
+  assert.match(v.nodes['restore-report'].innerHTML,/3 audio files verified/,'no claim about covers it does not hold');
+});
+
+test('when the picture host fails, a backup uses the copy on this device, else says which cover is missing',async()=>{
+  const v=browser();
+  v.tracks=covered();
+  v.fetch=async src=>src===coverURL?new Response('gone',{status:503}):audio();
+  await v.exportAudioBackup();
+  assert.equal(v.downloads.length,0);
+  assert.match(v.messages.at(-1),/No ZIP created.*cover of “First”/);
+  v.covers={a:{key:'k',src:coverURL}};
+  v.kept={k:picture('kept copy')};
+  await v.exportAudioBackup();
+  assert.match(await v.downloads[0][2].text(),/kept copy/);
+  v.covers={a:{key:'k',src:coverURL+'x'}};
+  await v.exportAudioBackup();
+  assert.equal(v.downloads.length,1,'a copy of some other cover is never used');
+});
+
+test('covers still waiting are sent before a backup, and cancelling does not wait for them',async()=>{
+  const v=browser();
+  v.waiting=[song];
+  v.syncSongCovers=async()=>{v.waiting=[];v.tracks=covered();};
+  v.fetch=async src=>src===coverURL?picture():audio();
+  await v.exportAudioBackup();
+  assert.match(await v.downloads[0][2].text(),/covers\/001/);
+  assert.doesNotMatch(v.messages.at(-1),/online yet/);
+  v.waiting=[song];
+  v.syncSongCovers=()=>new Promise(()=>{});
+  const pending=v.exportAudioBackup();
+  v._vaultZip.controller.abort();
+  await pending;
+  assert.equal(v.downloads.length,1);
+  assert.match(v.messages.at(-1),/cancelled/);
+});
+
+test('both backups say when a cover is not online yet',async()=>{
+  const v=browser();
+  v.exportVault();
+  assert.match(v.messages.at(-1),/\)\.$/);
+  v.waiting=[song];
+  v.exportVault();
+  assert.match(v.messages.at(-1),/One cover isn’t online yet, so it’s not in this backup/);
+  v.waiting=[song,other];
+  await v.exportAudioBackup();
+  assert.match(v.messages.at(-1),/2 covers aren’t online yet/);
 });

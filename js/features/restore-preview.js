@@ -87,7 +87,9 @@ function renderRestoreReport(job, changed) {
   if (report.countMismatch) warning.push('The file’s summary counts differ from its contents. This preview uses the actual records.');
   if (report.missing.length) warning.push('Some playlists or projects refer to missing or recycled songs.');
   if (report.noAudio.length) warning.push('Some songs have no recording source.');
-  var checked = job.zip ? 'Audio ZIP · ' + restoreCount(vaultAudioFiles(data.tracks).length,'audio file') + ' verified' : 'JSON · Metadata and references checked';
+  var recordings = vaultAudioFiles(data.tracks).length;
+  var covers = job.zip ? job.files - recordings : 0;
+  var checked = job.zip ? 'Audio ZIP · ' + restoreCount(recordings,'audio file') + (covers ? ' and ' + restoreCount(covers,'cover') : '') + ' verified' : 'JSON · Metadata and references checked';
   var html = '<p>' + checked + ' · ' + esc(when) + '</p>'
     + '<p>After restore · ' + restoreCount(report.active.tracks,'active song') + ' · ' + restoreCount(report.active.playlists,'active playlist') + ' · '
     + restoreCount(report.active.projects,'project') + ' · ' + report.active.recycled + ' in the recycle bin (currently ' + report.recycledBefore + ')</p>';
@@ -101,8 +103,8 @@ function renderRestoreReport(job, changed) {
     + (report.keepProjects ? '<p>Existing projects will be kept.</p>' : restoreCategory('Projects',report.projects))
     + '<p>' + (report.settingsChanged ? 'Backup settings will replace your current settings.' : 'Current settings will be kept.')
     + ' Your AI worker configuration stays private and unchanged.</p>'
-    + '<p>Restore replaces the included data across signed-in devices. Original audio links are kept. Their availability was not checked.'
-    + (job.zip ? ' To use the bundled recordings, extract the audio folder and import them separately.' : '') + '</p>';
+    + '<p>Restore replaces the included data across signed-in devices. Original audio and cover links are kept. Their availability was not checked.'
+    + (job.zip ? ' To use the bundled recordings or covers, extract their folders and add them separately.' : '') + '</p>';
   var reportEl = document.getElementById('restore-report');
   reportEl.innerHTML = html;
   reportEl.scrollTop = 0;
@@ -128,7 +130,8 @@ async function restoreVault(files) {
     data = job.zip ? await readVaultZipMetadata(file,{
       verifyAudio:true, signal:job.controller.signal,
       progress:function(index,total) {
-        if (job === _restorePreview) status.textContent = 'Checking audio ' + index + ' of ' + total + '…';
+        job.files = total;
+        if (job === _restorePreview) status.textContent = 'Checking file ' + index + ' of ' + total + '…';
       }
     }) : JSON.parse(await file.text());
     problem = validateBackup(data);

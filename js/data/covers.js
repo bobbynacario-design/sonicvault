@@ -187,3 +187,74 @@ function playlistAccentVars(pl) {
   var c = safePlaylistColor(pl && pl.color);
   return '--pl-accent:' + c + ';--pl-accent-rim:' + c + '66;--pl-accent-soft:' + c + '1f';
 }
+
+// ── The cover chosen for a song ─────────────────────────────────────────
+// "Use as song cover" stores the finished 3000 x 3000 JPEG with the song:
+// track.coverURL is its address and track.coverAt when it was chosen (ms).
+// Each device downloads a smaller copy (js/features/song-covers.js).
+
+var SONG_COVER_PATTERN = /^https:\/\/res\.cloudinary\.com\/[A-Za-z0-9_-]+\/image\/upload\/(?=[^?#\s]+$)/;
+
+function songCoverURL(track) {
+  var url = track && typeof track.coverURL === 'string' ? track.coverURL : '';
+  return SONG_COVER_PATTERN.test(url) ? url : '';
+}
+
+function songCoverAt(track) {
+  var at = Number(track && track.coverAt);
+  return at > 0 && isFinite(at) ? at : 0;
+}
+
+// The copy devices show: about 150KB, where the original is 3MB or more.
+function songCoverCopyURL(url) {
+  return url.replace(SONG_COVER_PATTERN, '$&c_limit,w_1200,q_auto:good,f_jpg/');
+}
+
+// When this device's cover was chosen. Covers from before they were kept
+// online (2026-12-25) carry the time only in their cache key.
+function chosenCoverAt(entry) {
+  var at = Number(entry && entry.at);
+  if (at > 0 && isFinite(at)) return at;
+  var match = /\/(\d{12,})-[^/]*$/.exec(String(entry && entry.key || ''));
+  return match ? Number(match[1]) : 0;
+}
+
+// What a device should do about one song's cover, given its own copy
+// (entry: { key, src, at }, or null; without src it is the full-size file
+// picked here) and the song's record:
+//   fetch   download the song's cover
+//   upload  put this device's cover online
+//   relink  the song lost the address of a cover that is online: give it back
+//   ''      nothing to do
+// Of two covers chosen on two devices, the later one stays. Nothing here
+// ever drops a cover. Only a song in the vault may be written to.
+function songCoverStep(track, entry, inVault) {
+  var url = songCoverURL(track);
+  if (!entry) return url ? 'fetch' : '';
+  if (!entry.src) {
+    // The same time is this very cover, just uploaded: the smaller copy then
+    // replaces the full-size file.
+    if (url && songCoverAt(track) >= chosenCoverAt(entry)) return 'fetch';
+    return inVault ? 'upload' : '';
+  }
+  if (!url) return inVault ? 'relink' : '';
+  if (url === entry.src) return '';
+  // The vault is right about its own songs. A share record may be older.
+  return inVault || songCoverAt(track) > chosenCoverAt(entry) ? 'fetch' : '';
+}
+
+// One record per song: the vault's, else the newest among the share records
+// a page holds.
+function songCoverRecords(vault, shared) {
+  var byId = new Map();
+  (vault || []).forEach(function(track) {
+    if (track && track.id) byId.set(track.id, { track:track, inVault:true });
+  });
+  (shared || []).forEach(function(track) {
+    if (!track || !track.id) return;
+    var known = byId.get(track.id);
+    if (known && (known.inVault || songCoverAt(known.track) >= songCoverAt(track))) return;
+    byId.set(track.id, { track:track, inVault:false });
+  });
+  return Array.from(byId.values());
+}

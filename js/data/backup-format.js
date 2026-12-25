@@ -63,7 +63,7 @@ function validateBackup(data) {
   if (data.settings !== undefined && (!object(data.settings) || Object.prototype.hasOwnProperty.call(data.settings,'__proto__'))) return 'Invalid settings in the backup';
   if (data.projects !== undefined && (!Array.isArray(data.projects) || invalidRows(data.projects))) return 'Invalid song projects in the backup';
   for (var track of data.tracks) {
-    if (['title','fileName','genre','mood','lyrics','prompt','audioURL','instrumentalURL','audioData'].some(function(key) {
+    if (['title','fileName','genre','mood','lyrics','prompt','audioURL','instrumentalURL','coverURL','audioData'].some(function(key) {
       return track[key] != null && typeof track[key] !== 'string';
     })) return 'Invalid song details in the backup';
     for (var url of [track.audioURL,track.instrumentalURL]) {
@@ -72,6 +72,8 @@ function validateBackup(data) {
         if (!/^https?:\/\//i.test(url) || !new URL(url).hostname) return 'Invalid audio link in the backup';
       } catch (e) { return 'Invalid audio link in the backup'; }
     }
+    // A cover is only ever fetched from the picture host.
+    if (track.coverURL && !songCoverURL(track)) return 'Invalid cover link in the backup';
     if (track.audioData && !/^data:audio\/[^,]+,.+/i.test(track.audioData)) return 'Invalid embedded audio in the backup';
   }
   for (var pl of data.playlists) {

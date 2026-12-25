@@ -27,6 +27,18 @@ function vaultAudioFiles(list) {
   return Array.from(files.values());
 }
 
+// The covers chosen for songs and kept online, each once.
+function vaultCoverFiles(list) {
+  var files = new Map();
+  list.forEach(function(track) {
+    var url = songCoverURL(track);
+    if (!url) return;
+    if (!files.has(url)) files.set(url,{ url:url, title:track.title || 'Untitled', cover:true, uses:[] });
+    files.get(url).uses.push({ id:track.id, role:'cover' });
+  });
+  return Array.from(files.values());
+}
+
 function cloudAudioUsage(list) {
   var result = { bytes:0, unknown:0, files:0 };
   vaultAudioFiles(list).forEach(function(file) {
@@ -81,10 +93,12 @@ async function vaultAudioArchive(snapshot, read, signal) {
   if (missing) throw Error('Missing recording for “' + (missing.title || 'Untitled') + '”.');
   var files = vaultAudioFiles(snapshot.tracks);
   if (!files.length) throw Error('No recordings to back up.');
+  var recordings = files.length;
+  files = files.concat(vaultCoverFiles(snapshot.tracks));
   var index = [];
   var json = function(data) { return new Blob([JSON.stringify(data,null,2)], {type:'application/json'}); };
   var metadata = json(snapshot);
-  var size = files.reduce(function(n,f) { return n + f.bytes; },metadata.size);
+  var size = files.reduce(function(n,f) { return n + (f.bytes || 0); },metadata.size);
   if (size >= 0xffffffff) throw Error('ZIP exceeds 4 GB.');
   return storedArchive(files.length + 2, async function(i) {
     if (i === 0) return { name:'vault.json', blob:metadata };
@@ -92,7 +106,9 @@ async function vaultAudioArchive(snapshot, read, signal) {
     var file = files[i-1];
     if (!/^https?:\/\/|^data:audio\//i.test(file.url)) throw Error('Unsupported audio source for “' + file.title + '”.');
     var blob = await read(file,i,files.length);
-    var name = 'audio/' + playlistZipName({ title:file.title, audioURL:file.url, fileName:file.fileName },i-1,blob.type.split(';')[0]);
+    var type = blob.type.split(';')[0];
+    var name = file.cover ? 'covers/' + coverZipName(file,i-1-recordings,type)
+      : 'audio/' + playlistZipName({ title:file.title, audioURL:file.url, fileName:file.fileName },i-1,type);
     index.push({ path:name, bytes:blob.size, uses:file.uses });
     return { name:name, blob:blob };
   },signal);
@@ -148,11 +164,13 @@ async function readVaultZipMetadata(file, options) {
   var problem = validateBackup(data);
   if (problem) throw Object.assign(Error(problem), {code:'invalid-backup'});
   var files = vaultAudioFiles(data.tracks);
+  // ZIPs made by a page from before covers were bundled hold only the audio.
+  if (count !== files.length + 2) files = files.concat(vaultCoverFiles(data.tracks));
   if (count !== files.length + 2 || data.tracks.some(function(t) { return !vaultAudioSource(t); })) throw bad;
   var paths = new Set(), entries = [];
   for (var i = 0; i < files.length; i++) {
     var item = await entry();
-    if (!/^audio\/[^/\\]+$/.test(item.name) || paths.has(item.name)) throw bad;
+    if (!(files[i].cover ? /^covers\/[^/\\]+$/ : /^audio\/[^/\\]+$/).test(item.name) || paths.has(item.name)) throw bad;
     paths.add(item.name);
     if (options.progress) options.progress(i + 1,files.length);
     var checksum = 0;
@@ -163,7 +181,7 @@ async function readVaultZipMetadata(file, options) {
       checksum = playlistCRC(part,checksum);
     }
     if (checksum !== item.crc) {
-      throw Object.assign(Error('Damaged audio file in the ZIP. Select another backup or extract vault.json to review the original links.'), {code:'invalid-backup'});
+      throw Object.assign(Error('Damaged ' + (files[i].cover ? 'cover' : 'audio file') + ' in the ZIP. Select another backup or extract vault.json to review the original links.'), {code:'invalid-backup'});
     }
     entries.push({path:item.name,bytes:item.blob.size,uses:files[i].uses});
   }
