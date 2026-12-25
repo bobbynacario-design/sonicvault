@@ -41,6 +41,7 @@ function updateProject(change) {
 
 function selectProject(id) {
   _projectId = id;
+  setFoldOpen('projects', true);
   renderProjects();
 }
 
@@ -205,7 +206,7 @@ function projectDraftHTML(p) {
       return '<details class="project-draft"><summary>Draft ' + (p.drafts.length - i) + ' · ' + esc(d.title) + ' · ' + esc(new Date(d.at).toLocaleDateString()) + '</summary>'
         + '<p>' + esc(d.style) + '</p><div class="project-words">' + esc(d.lyrics) + '</div><div class="project-bar">'
         + (p.published ? '' : projectButton('Revise this draft', 'openProjectEditor("draft",' + i + ')'))
-        + (_coverDemoActive ? '' : projectButton('Use with Lyria', 'useProjectDraft(' + i + ')')) + '</div></details>';
+        + (_coverDemoActive || !lyriaOn() ? '' : projectButton('Use with Lyria', 'useProjectDraft(' + i + ')')) + '</div></details>';
     }).join('');
 }
 
@@ -267,12 +268,14 @@ function renderProjects() {
   var p = activeProject() || list[0];
   _projectId = p ? p.id : '';
   if (!p) {
+    setFoldSummary('projects', 'None yet');
     root.innerHTML = '<div class="section-sub">Keep your idea, lyric revisions, recordings and release checklist together.</div>';
     return;
   }
   var state = projectState(p, tracks);
   if (state.master) state.audit = projectAudit(p, state);
   if (!p.published && state.ready && state.audit.status !== 'ready') state.stage = 'Review needed';
+  setFoldSummary('projects', (list.length > 1 ? list.length + ' projects · ' : '') + p.title + ' · ' + state.stage);
   root.innerHTML = '<div class="project-bar"><select class="form-input" aria-label="Choose project" onchange="selectProject(this.value)">'
     + list.map(function(item) { return '<option value="' + attr(item.id) + '"' + (item === p ? ' selected' : '') + '>' + esc(item.title) + '</option>'; }).join('')
     + '</select><strong class="project-stage">' + esc(state.stage) + '</strong>'

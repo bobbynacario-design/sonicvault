@@ -76,6 +76,8 @@ function hydrateAIConfigInputs() {
 
 function updateAIConfigStatus() {
   hydrateAIConfigInputs();
+  var lyria = document.getElementById('lyria-toggle');
+  if (lyria) lyria.checked = lyriaOn();
   if (typeof renderDescribePanel === 'function') renderDescribePanel();
   if (typeof renderAICostSummary === 'function') renderAICostSummary();
   var el = document.getElementById('upload-ai-status');

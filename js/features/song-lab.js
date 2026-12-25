@@ -13,8 +13,10 @@ var SUNO_CREATE_URL = 'https://suno.com/create';
 // busy: 'draft' or 'ideas' while Claude works. changes: what is typed in
 // each draft's change box, kept across the re-render every sync brings.
 // ideas: the last three offered.
-// aboutShown: About me has been opened or folded once, by what it holds.
-var _songLab = { busy:false, revising:'', status:'', hydrated:false, changes:{}, ideas:[], aboutShown:false };
+// open: the drafts standing open, by id. allDrafts and made: whether the list
+// shows them all, and those already songs.
+var _songLab = { busy:false, revising:'', status:'', hydrated:false, changes:{}, ideas:[], open:{}, allDrafts:false, made:false };
+var SONG_LAB_DRAFTS_SHOWN = 5;
 
 function songLabDrafts() {
   var lab = appSettings && appSettings.songLab;
@@ -98,6 +100,7 @@ function getSongLabInput() {
 function saveSongLabForm() {
   try { localStorage.setItem(SONG_LAB_FORM_KEY, JSON.stringify(getSongLabInput())); } catch (e) {}
   renderSongLabFrom();
+  renderSongLabDetails();
 }
 
 // The "Sound like" list: the most loved songs first, one take of each.
@@ -145,6 +148,14 @@ function renderSongLabFrom() {
     : 'Songs with lyrics teach Claude your voice; until the vault has some, it writes from your answers alone.';
 }
 
+// What the details hold, on the line a phone shows for them.
+function renderSongLabDetails() {
+  var input = getSongLabInput();
+  var seed = input.seed && getVaultTrack(input.seed);
+  setFoldSummary('lab-options', [input.who ? 'For ' + input.who : '', input.feel, input.language !== SONG_LAB_LANGUAGES[0] ? input.language : '',
+    seed ? 'like “' + (seed.title || 'Untitled') + '”' : ''].filter(Boolean).join(' · ') || 'Who it’s for, feeling, language, sound');
+}
+
 function setSongLabStatus(html) {
   _songLab.status = html || '';
   var el = document.getElementById('lab-status');
@@ -189,6 +200,9 @@ async function draftSongLab() {
     }), examples.map(function(track) { return track.title || 'Untitled'; }));
     setSongLabStatus('');
     renderSongLabDrafts(draft.id);
+    // It lands below the form, out of sight on a phone.
+    var written = _activeView === 'create' && document.querySelector('#lab-drafts .lab-draft[open]');
+    if (written) written.scrollIntoView({ behavior:motionAllowed() ? 'smooth' : 'auto', block:'start' });
   } catch (e) {
     setSongLabStatus('<strong>Couldn’t write it.</strong> ' + esc(e && e.message || 'Try again.'));
   }
@@ -338,7 +352,7 @@ function copySongLabField(id, field) {
   });
 }
 
-// Into the Lyria form below, for when the Gemini key can make songs.
+// Into the Lyria form below, when it is switched on.
 function useSongLabDraft(id) {
   var draft = getSongLabDraft(id);
   if (!draft) return;
@@ -380,9 +394,8 @@ function renderSongLabButton() {
   }
 }
 
-// About me opens while it is empty, and folds away once written; the
-// pronunciation fixes stay folded. A sync that arrives while a box is being
-// typed in leaves that box alone.
+// Both stay folded; while About me is empty, a line over the form asks for it.
+// A sync that arrives while a box is being typed in leaves that box alone.
 function renderSongLabTexts() {
   Object.keys(SONG_LAB_TEXTS).forEach(function(field) {
     var box = document.getElementById(SONG_LAB_TEXTS[field].box);
@@ -391,11 +404,14 @@ function renderSongLabTexts() {
     if (document.activeElement !== box && box.value.trim() !== text) box.value = text;
     renderSongLabTextNote(field, document.activeElement === box ? box.value : text);
   });
+}
+
+function openSongLabAbout() {
   var about = document.getElementById('lab-about');
-  if (about && !_songLab.aboutShown) {
-    _songLab.aboutShown = true;
-    about.open = !songLabAbout();
-  }
+  if (!about) return;
+  about.open = true;
+  about.scrollIntoView({ behavior:motionAllowed() ? 'smooth' : 'auto', block:'center' });
+  document.getElementById('lab-about-text').focus({ preventScroll:true });
 }
 
 function renderSongLabTextNote(field, text) {
@@ -405,14 +421,16 @@ function renderSongLabTextNote(field, text) {
     var fixes = parseSongLabSay(text).length;
     note.textContent = fixes
       ? fixes + (fixes === 1 ? ' word' : ' words') + ' respelled when you copy lyrics for Suno.'
-      : 'When Suno says a Tagalog or Bikol word wrong, add it here.';
+      : 'Respell words Suno sings wrong.';
     return;
   }
   var words = songLabWordCount(text);
   note.textContent = words
     ? words.toLocaleString() + ' word' + (words === 1 ? '' : 's') + '. Every song is written from this.'
-    : 'Empty, so Claude knows nothing about you yet. Start here.';
+    : 'Empty. Your life, for the songs to draw on.';
   note.classList.toggle('is-empty', !words);
+  var nudge = document.getElementById('lab-about-nudge');
+  if (nudge) nudge.hidden = !!words || !_aiConfig.endpoint;
 }
 
 function renderSongLabIdeas() {
@@ -452,14 +470,13 @@ function songLabMeta(draft) {
     .filter(Boolean).join(' · ');
 }
 
-function songLabDraftHTML(draft, open) {
-  var made = songLabMadeAs(draft, tracks);
+function songLabDraftHTML(draft, made) {
   var respelled = songLabSung(draft).count;
   var busy = _songLab.revising === draft.id;
   var badge = made
     ? '<button type="button" class="lab-made" onclick="playTrack(' + jsq(made.id) + ')">' + icon('play') + '<span>In your vault as “' + esc(made.title || 'Untitled') + '”</span></button>'
     : '';
-  return '<details class="lab-draft"' + (open ? ' open' : '') + '>'
+  return '<details class="lab-draft"' + (_songLab.open[draft.id] ? ' open' : '') + ' ontoggle="_songLab.open[' + jsq(draft.id) + '] = this.open">'
     + '<summary class="lab-draft-head">'
     +   '<span class="lab-draft-title">' + esc(draft.title || 'Untitled') + '</span>'
     +   '<span class="lab-draft-meta">' + esc(songLabMeta(draft)) + '</span>'
@@ -470,10 +487,10 @@ function songLabDraftHTML(draft, open) {
     +   songLabField(draft, 'style', 'Style of Music', '<div class="lab-field-text" data-lab-text="' + attr(draft.id) + ':style">' + esc(draft.style || '') + '</div>')
     +   songLabField(draft, 'lyrics', 'Lyrics' + (respelled ? ' · ' + respelled + ' respelled for Suno' : ''), '<div class="lab-field-text lab-lyrics" data-lab-text="' + attr(draft.id) + ':lyrics">' + esc(draft.lyrics) + '</div>')
     +   '<div class="lab-draft-actions">'
-    +     (!_coverDemoActive ? projectButton('Add to project', 'addToSongProject("lab",' + JSON.stringify(draft.id) + ')') : '')
     +     '<a class="sec-action primary" href="' + SUNO_CREATE_URL + '" target="_blank" rel="noopener">Open Suno</a>'
     +     '<button type="button" class="sec-action" onclick="copySongLabField(' + jsq(draft.id) + ', \'title\')">Copy title</button>'
-    +     '<button type="button" class="sec-action" onclick="useSongLabDraft(' + jsq(draft.id) + ')">Use with Lyria</button>'
+    +     (lyriaOn() ? '<button type="button" class="sec-action" onclick="useSongLabDraft(' + jsq(draft.id) + ')">Use with Lyria</button>' : '')
+    +     (!_coverDemoActive ? projectButton('Add to project', 'addToSongProject("lab",' + JSON.stringify(draft.id) + ')') : '')
     +     '<button type="button" class="sec-action" onclick="deleteSongLabDraft(' + jsq(draft.id) + ')">Delete</button>'
     +   '</div>'
     +   '<form class="pl-sentence-row lab-change" onsubmit="event.preventDefault(); reviseSongLabDraft(' + jsq(draft.id) + ')">'
@@ -486,16 +503,34 @@ function songLabDraftHTML(draft, open) {
     + '</details>';
 }
 
-// The newest draft opens, or the one just written or being rewritten.
+// The drafts still to be made, newest first, then those already songs behind
+// one line. All start closed but the one just written or being rewritten
+// (openId); what is opened stays open when the page is drawn again.
 function renderSongLabDrafts(openId) {
   var el = document.getElementById('lab-drafts');
   if (!el) return;
-  var drafts = songLabDrafts();
-  var open = openId || (drafts[0] && drafts[0].id);
-  el.innerHTML = drafts.length
-    ? '<div class="lab-drafts-label">Your drafts</div>' + drafts.map(function(draft) { return songLabDraftHTML(draft, draft.id === open); }).join('')
-    : '';
+  if (openId) { _songLab.open = {}; _songLab.open[openId] = true; }
+  var rows = songLabDrafts().map(function(draft) { return { draft:draft, made:songLabMadeAs(draft, tracks) }; });
+  var made = rows.filter(function(row) { return row.made; });
+  var waiting = rows.filter(function(row) { return !row.made; });
+  if (openId && made.some(function(row) { return row.draft.id === openId; })) _songLab.made = true;
+  var draw = function(row) { return songLabDraftHTML(row.draft, row.made); };
+  el.innerHTML = (waiting.length
+      ? '<div class="week-label">Your drafts <span class="tidy-count">' + waiting.length + '</span></div>'
+        + (_songLab.allDrafts ? waiting : waiting.slice(0, SONG_LAB_DRAFTS_SHOWN)).map(draw).join('')
+        + (waiting.length > SONG_LAB_DRAFTS_SHOWN ? '<button type="button" class="create-setup-link tidy-more" onclick="toggleAllSongLabDrafts()">' + (_songLab.allDrafts ? 'Show fewer' : 'Show all ' + waiting.length) + '</button>' : '')
+      : '')
+    + (made.length
+      ? '<details class="lab-draft lab-drafts-made"' + (_songLab.made ? ' open' : '') + ' ontoggle="_songLab.made = this.open"><summary class="lab-draft-head">'
+        + '<span class="lab-draft-title">Already songs</span><span class="lab-draft-meta">' + made.length + (made.length === 1 ? ' draft is' : ' drafts are') + ' in your vault</span></summary>'
+        + '<div class="lab-draft-list">' + made.map(draw).join('') + '</div></details>'
+      : '');
   renderSongLabButton();
+}
+
+function toggleAllSongLabDrafts() {
+  _songLab.allDrafts = !_songLab.allDrafts;
+  renderSongLabDrafts();
 }
 
 function renderSongLab() {
@@ -507,6 +542,7 @@ function renderSongLab() {
   hydrateSongLabForm();
   renderSongLabTexts();
   renderSongLabFrom();
+  renderSongLabDetails();
   setSongLabStatus(_songLab.status);
   renderSongLabIdeas();
   renderSongLabDrafts();

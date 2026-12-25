@@ -1,4 +1,5 @@
-// The Create page: describe a song, optionally have Claude write its lyrics,
+// Lyria on the Create page, switched off until the Gemini key has billing
+// (lyriaOn): describe a song, optionally have Claude write its lyrics,
 // and Google's Lyria makes it through the AI worker (/generate, /lyrics,
 // /cover -- see cloudflare-worker/worker.js). Each result is a take you can
 // listen to here; saving one sends it through the same path as an imported
@@ -28,6 +29,21 @@ var _createLyricsUndo = null;
 var _createTicker = null;
 var _createPreview = new Audio();
 var _createPreviewId = '';
+
+// The switch sits with the AI worker's settings on Import and travels with the
+// vault's settings. Nothing here can tell that billing is on: a key without it
+// passes checkCreateReady and is only turned down when a song is asked for.
+function lyriaOn() {
+  return !!(appSettings && appSettings.lyria && appSettings.lyria.on);
+}
+
+function setLyriaOn(on) {
+  appSettings = window.appSettings || appSettings || {};
+  appSettings.lyria = Object.assign({}, appSettings.lyria, { on:!!on });
+  window.appSettings = appSettings;
+  save('settings', appSettings);
+  showToast(on ? 'Lyria is on the Create page' : 'Lyria is off the Create page');
+}
 
 function createField(id) {
   return document.getElementById('create-' + id);
@@ -594,10 +610,13 @@ function renderTakes() {
 }
 
 function renderCreate() {
-  renderProjects();
   renderSongLab();
-  hydrateCreateForm();
+  renderProjects();
   renderTakes();
+  var card = document.getElementById('create-lyria-card');
+  if (card) card.hidden = !lyriaOn();
+  if (!lyriaOn()) return;
+  hydrateCreateForm();
   renderCreateSetup();
   checkCreateReady();
 }

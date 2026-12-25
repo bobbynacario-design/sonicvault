@@ -4201,18 +4201,25 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
 .ask-actions{display:flex;flex-wrap:wrap;gap:.5rem}
 
 /* ── Song lab (js/features/song-lab.js) ──────────────────────────────────── */
-.lab-card .create-form{margin-bottom:.4rem}
-.lab-about{max-width:860px;margin-bottom:1.2rem;border-radius:22px;background:var(--surface)}
-.lab-about-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:.3rem .8rem;padding:1rem 1.15rem;cursor:pointer;list-style:none}
-.lab-about-head::-webkit-details-marker{display:none}
-.lab-about-head::before{content:'';flex:none;align-self:center;width:7px;height:7px;border-right:2px solid var(--muted2);border-bottom:2px solid var(--muted2);transform:rotate(-45deg);transition:transform .16s ease}
-.lab-about[open] > .lab-about-head::before{transform:rotate(45deg)}
-.lab-about-title{font-family:var(--display);font-weight:700;font-size:17px;color:var(--text)}
-.lab-about-note{font-size:12.5px;color:var(--muted2)}
+.lab-card .create-form{max-width:860px;margin-bottom:.4rem}
+.lab-card .create-setup{max-width:860px}
+/* A line that opens: name, what it holds, and an arrow at the end, the same
+   for the notes, the drafts and the folds of a phone. */
+.lab-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:.55rem;max-width:860px;margin-top:1.4rem}
+.lab-about{min-width:0;border-radius:18px;background:var(--surface)}
+.lab-about[open]{grid-column:1 / -1}
+.lab-about-head,.lab-draft-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;gap:.15rem .9rem;min-height:64px;padding:.7rem 1.35rem .7rem 1rem;cursor:pointer;list-style:none}
+.lab-about-head::-webkit-details-marker,.lab-draft-head::-webkit-details-marker{display:none}
+.lab-about-head::before,.lab-draft-head::before{content:'';grid-column:2;grid-row:1 / 3;align-self:center;width:7px;height:7px;margin-top:-4px;border-right:1.5px solid var(--muted2);border-bottom:1.5px solid var(--muted2);transform:rotate(45deg);transition:transform .2s ease}
+.lab-about[open] > .lab-about-head::before,.lab-draft[open] > .lab-draft-head::before{margin-top:4px;transform:rotate(-135deg)}
+.lab-about-head > span,.lab-draft-head > span{grid-column:1}
+.lab-about-title{font-family:var(--display);font-weight:700;font-size:16px;line-height:1.25;color:var(--text)}
+.lab-about-note{font-size:13px;line-height:1.4;color:var(--muted)}
 .lab-about-note.is-empty{color:var(--accent-dynamic)}
-.lab-about-body{display:grid;gap:.6rem;padding:0 1.15rem 1.15rem}
+.lab-about-body{display:grid;gap:.6rem;padding:.2rem 1rem 1rem}
 .lab-about-body textarea{min-height:12rem;line-height:1.6}
-.lab-about + .lab-about{margin-top:-.5rem}
+.lab-options{display:grid;gap:1.15rem}
+.ai-lyria{margin-top:1rem}
 .lab-about-body textarea.lab-say-text{min-height:7rem;font-family:var(--mono);font-size:13px}
 .lab-ideas{display:grid;gap:.6rem;max-width:860px}
 .lab-ideas:empty{display:none}
@@ -4221,17 +4228,15 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
 .lab-idea-what{font-size:14.5px;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
 .lab-idea-meta{margin-top:.2rem;font-size:12.5px;color:var(--muted2)}
 .lab-idea .sec-action{flex:none;padding:.5rem .95rem}
-.lab-drafts{display:grid;gap:.75rem;max-width:860px;margin-top:1.4rem}
+.lab-drafts{display:grid;gap:.55rem;max-width:860px;margin-top:2.2rem}
 .lab-drafts:empty{display:none}
-.lab-drafts-label{font-size:13px;font-weight:600;color:var(--muted)}
-.lab-draft{border-radius:22px;background:var(--surface)}
-.lab-draft-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:.3rem .8rem;padding:1rem 1.15rem;cursor:pointer;list-style:none}
-.lab-draft-head::-webkit-details-marker{display:none}
-.lab-draft-head::before{content:'';flex:none;align-self:center;width:7px;height:7px;border-right:2px solid var(--muted2);border-bottom:2px solid var(--muted2);transform:rotate(-45deg);transition:transform .16s ease}
-.lab-draft[open] > .lab-draft-head::before{transform:rotate(45deg)}
-.lab-draft-title{font-family:var(--display);font-weight:700;font-size:18px;line-height:1.2;color:var(--text);overflow-wrap:anywhere}
-.lab-draft-meta{font-size:12.5px;color:var(--muted2)}
-.lab-draft-body{display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem;padding:0 1.15rem 1.15rem}
+.lab-drafts .week-label{margin-bottom:.35rem}
+.lab-drafts .tidy-more{justify-self:start;margin:.2rem 0 .4rem}
+.lab-draft{min-width:0;border-radius:18px;background:var(--surface)}
+.lab-draft-title{font-family:var(--display);font-weight:700;font-size:16px;line-height:1.25;color:var(--text);overflow-wrap:anywhere}
+.lab-draft-meta{font-size:13px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lab-draft-body{display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem;padding:.2rem 1rem 1rem}
+.lab-draft-list .lab-draft{border-radius:0;border-top:1px solid var(--rim);background:none}
 .lab-draft-about{margin:0;font-size:14px;line-height:1.6;color:var(--muted)}
 .lab-made{justify-self:start;display:inline-flex;align-items:center;gap:.45rem;padding:.45rem .85rem;border:none;border-radius:999px;background:rgba(122,211,156,.14);color:var(--success);font-family:var(--sans);font-size:12.5px;font-weight:600;cursor:pointer}
 .lab-made .ic{width:13px;height:13px}
@@ -4247,8 +4252,8 @@ body.is-playing .eq i:nth-child(3){animation-duration:.8s;animation-delay:-.2s}
 .lab-draft-actions a.sec-action{display:inline-flex;align-items:center;text-decoration:none}
 .lab-change input[disabled]{opacity:.6}
 @media (max-width:640px){
-  .lab-draft-head{padding:.9rem 1rem}
-  .lab-draft-body{padding:0 1rem 1rem}
+  .lab-notes{grid-template-columns:minmax(0,1fr)}
+  .lab-drafts .tidy-more{min-height:44px;margin:0}
   .lab-idea{flex-direction:column;align-items:stretch;gap:.6rem}
   .lab-idea .sec-action{align-self:flex-start}
   .ask-songs{grid-template-columns:1fr}
@@ -4682,6 +4687,21 @@ body.light .release-plan,body.light .release-page{color-scheme:light}
   .filter-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-1rem;margin-left:-1rem;padding:0 1rem}
   .filter-bar::-webkit-scrollbar{display:none}
   .filter-bar>*{flex:none}
+
+  /* Create: writing comes first, and the rest is a line each. */
+  #page-create .page-stack{gap:1.4rem}
+  .lab-card .create-form{gap:.9rem;margin-bottom:0}
+  .lab-card .create-actions{gap:.6rem}
+  .lab-card .create-actions .sec-action{flex:1}
+  .lab-card .create-status{flex:1 0 100%}
+  .lab-card .create-status:empty{display:none}
+  .lab-notes{margin-top:1rem}
+  .lab-made{min-height:44px}
+  .project-draft{padding:.2rem 0}
+  .project-draft summary{padding:.8rem 0}
+  .lab-options{padding-bottom:.4rem}
+  .fold:not(.is-open) .lab-options{display:none}
+  .fold-body .project-bar{margin-top:0}
 }
 @media (max-width:379px){
   .discover-head:first-child .filter-chip{padding-right:.5rem;padding-left:.5rem}
