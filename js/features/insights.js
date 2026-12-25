@@ -14,11 +14,26 @@ function buildDistributionBars(counts, colorFn, total, onclickFn) {
     var color = colorFn ? colorFn(key) : 'var(--accent-dynamic)';
     var click = onclickFn ? ' onclick="' + onclickFn(key) + '" style="cursor:pointer"' : '';
     return '<div class="dist-row"' + click + '>'
-      + '<div class="dist-label"><span class="dist-dot" style="background:' + color + '"></span>' + esc(key) + '</div>'
+      + '<div class="dist-label"><span class="dist-dot" style="background:' + color + '"></span><span class="dist-name">' + esc(key) + '</span></div>'
       + '<div class="dist-track"><div class="dist-fill" style="width:' + w + '%;background:' + color + '"></div></div>'
       + '<div class="dist-val">' + n + ' / ' + pct + '%</div>'
       + '</div>';
   }).join('');
+}
+
+// The most common labels with their share, for a card's one line on a phone.
+// A label only one song has says little, so those wait until nothing else is left.
+function topShares(counts, total) {
+  var keys = Object.keys(counts).sort(function(a, b) { return counts[b] - counts[a]; });
+  return keys.filter(function(key, i) { return i === 0 || (i < 3 && counts[key] > 1); }).map(function(key) {
+    return key + ' ' + Math.round((counts[key] / total) * 100) + '%';
+  }).join(' · ');
+}
+
+function trackAndPlays(track) {
+  if (!track) return '';
+  var plays = Number(track.plays || 0);
+  return (track.title || 'Untitled') + ' · ' + fmtCompactNumber(plays) + (plays === 1 ? ' play' : ' plays');
 }
 
 function renderInsights() {
@@ -75,23 +90,24 @@ function renderInsights() {
   }).join('');
 
   el.innerHTML = ''
-    + '<div class="section-card"><div class="section-inner">'
+    + '<div class="section-card insight-numbers"><div class="section-inner">'
     +   '<div class="section-head"><div><div class="section-title is-hero">Your private listening room, by the numbers</div><div class="section-sub">Everything here comes from the tracks and play counts in your vault, plus anonymous counts on links you’ve shared.</div></div></div>'
     +   '<div class="stat-grid">' + statsHtml + '</div>'
     + '</div></div>'
     + '<div id="week-recap"></div>'
-    + '<div id="tidy-card"></div>'
-    + '<div id="release-card"></div>'
-    + '<div id="share-listens"></div>'
+    + '<div class="folds">'
+    + foldHTML('tidy', 'Tidy up', '<div id="tidy-card"></div>')
+    + foldHTML('release', 'Ready for Spotify?', '<div id="release-card"></div>')
+    + foldHTML('shares', 'Your share links', '<div id="share-listens"></div>')
     + '<div class="insight-cols">'
-    +   '<div class="section-card"><div class="section-inner"><div class="section-title">Genres</div><div class="dist-list">' + buildDistributionBars(genres, getGenreColor, tracks.length, function(k) { return 'setGenreFilter(' + jsq(k) + ");switchView('library')"; }) + '</div></div></div>'
-    +   '<div class="section-card"><div class="section-inner"><div class="section-title">Moods</div><div class="dist-list">' + buildDistributionBars(moods, getMoodColor, tracks.length, function(k) { return 'browseMood(' + jsq(k) + ')'; }) + '</div></div></div>'
+    +   foldHTML('genres', 'Genres', '<div class="section-card"><div class="section-inner"><div class="section-title">Genres</div><div class="dist-list">' + buildDistributionBars(genres, getGenreColor, tracks.length, function(k) { return 'setGenreFilter(' + jsq(k) + ");switchView('library')"; }) + '</div></div></div>', topShares(genres, tracks.length))
+    +   foldHTML('moods', 'Moods', '<div class="section-card"><div class="section-inner"><div class="section-title">Moods</div><div class="dist-list">' + buildDistributionBars(moods, getMoodColor, tracks.length, function(k) { return 'browseMood(' + jsq(k) + ')'; }) + '</div></div></div>', topShares(moods, tracks.length))
     + '</div>'
     + '<div class="insight-cols">'
-    +   '<div class="section-card"><div class="section-inner"><div class="section-title">Most played</div><div class="rank-list">' + mostHtml + '</div></div></div>'
-    +   '<div class="section-card"><div class="section-inner"><div class="section-title">Hidden gems</div><div class="section-sub" style="margin-bottom:1rem">Your least-played records — the under-loved corners of the vault.</div><div class="rank-list">' + gemsHtml + '</div></div></div>'
+    +   foldHTML('most', 'Most played', '<div class="section-card"><div class="section-inner"><div class="section-title">Most played</div><div class="rank-list">' + mostHtml + '</div></div></div>', trackAndPlays(mostPlayed[0]) || 'No plays logged yet')
+    +   foldHTML('gems', 'Hidden gems', '<div class="section-card"><div class="section-inner"><div class="section-title">Hidden gems</div><div class="section-sub" style="margin-bottom:1rem">Your least-played records — the under-loved corners of the vault.</div><div class="rank-list">' + gemsHtml + '</div></div></div>', trackAndPlays(gems[0]))
     + '</div>'
-    + '<div class="section-card"><div class="section-inner">'
+    + foldHTML('coverage', 'Library coverage', '<div class="section-card"><div class="section-inner">'
     +   '<div class="section-title">Library coverage</div>'
     +   '<div class="health-grid">'
     +     '<div class="health-tile"><div class="health-val">' + aiPct + '%</div><div class="health-label">AI-tagged</div><div class="health-sub">' + withAI + ' of ' + tracks.length + ' have AI metadata</div></div>'
@@ -100,8 +116,9 @@ function renderInsights() {
     +     '<div class="health-tile"><div class="health-val">' + fmtLongDuration(catalogSecs) + '</div><div class="health-label">Catalog runtime</div><div class="health-sub">total length of the vault</div></div>'
     +   '</div>'
     +   '<div class="dist-list" style="margin-top:1.2rem">' + buildDistributionBars(sources, function() { return 'var(--accent-dynamic)'; }, tracks.length, function(k) { return 'setSourceFilter(' + jsq(k) + ");switchView('library')"; }) + '</div>'
-    + '</div></div>'
-    + '<div id="costs-card"></div>';
+    + '</div></div>', aiPct + '% AI-tagged · ' + lyricPct + '% with lyrics')
+    + foldHTML('costs', 'AI usage & cost', '<div id="costs-card"></div>')
+    + '</div>';
   renderWeekRecap();
   renderTidy(pairs);
   renderRelease();

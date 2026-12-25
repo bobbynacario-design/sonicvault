@@ -31,13 +31,13 @@ function discoveryHTML() {
   }).join('');
   var description = _discoveryMode === 'rediscover' ? 'Songs you last played at least 30 days ago.'
     : _discoveryMode === 'unplayed' ? 'Songs you haven’t played in SonicVault yet.'
-    : 'Based on your listening history, with room for new songs.';
+    : 'From your listening, with room for new songs.';
   var rows = picks.map(function(item,i) {
     var t = item.track;
     return '<button class="discover-song" onclick="playDiscovery(' + i + ')">' + buildCoverArt(t, 'xs', false)
       + '<span><strong>' + esc(t.title || 'Untitled') + '</strong><small>' + esc(item.reason) + '</small></span></button>';
   }).join('');
-  return '<section class="rail-card" aria-label="Discover music"><div class="discover-head"><div class="rail-title">Discover</div>'
+  return '<section class="rail-card discover" aria-label="Discover music"><div class="discover-head"><div class="rail-title">Discover</div>'
     + controls + '</div><div class="section-sub">' + description + '</div>'
     + (picks.length ? '<div class="discover-picks">' + rows + '</div><div class="discover-head">'
       + '<button class="sec-action primary" onclick="playDiscovery(0)">Play mix</button>'

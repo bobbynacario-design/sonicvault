@@ -123,6 +123,43 @@ function momentCard(kicker, title, sub, list, queueLabel) {
     + '</div>';
 }
 
+// The rails sit side by side. A phone shows one at a time, picked from the row
+// of tabs above it, which wider screens hide.
+var _homeShelf = '';
+
+function shelvesHTML(shelves) {
+  shelves = shelves.filter(function(shelf) { return shelf.list.length; });
+  var chosen = shelves.some(function(shelf) { return shelf.name === _homeShelf; }) ? _homeShelf : shelves[0].name;
+  return '<div class="shelves">'
+    + '<div class="shelf-tabs" role="group" aria-label="Songs to show">' + shelves.map(function(shelf) {
+      return '<button type="button" class="filter-chip' + (shelf.name === chosen ? ' active' : '') + '" data-shelf="' + attr(shelf.name) + '" aria-pressed="' + (shelf.name === chosen) + '" onclick="chooseShelf(this.dataset.shelf)">' + esc(shelf.name) + '</button>';
+    }).join('') + '</div>'
+    + '<div class="rail-grid">' + shelves.map(function(shelf) {
+      return '<div class="rail-card' + (shelf.name === chosen ? ' is-chosen' : '') + '" data-shelf="' + attr(shelf.name) + '"><div class="rail-title">' + esc(shelf.name) + '</div>'
+        + '<div class="mini-track-list">' + buildMiniRail(shelf.list, shelf.name) + '</div></div>';
+    }).join('') + '</div>'
+    + '</div>';
+}
+
+// The tabs scroll sideways, and drawing the page again puts them back at the
+// start: bring the chosen one into sight.
+function showChosenShelf() {
+  if (!_homeShelf) return;
+  var tabs = document.querySelector('.shelf-tabs');
+  var chosen = tabs && tabs.querySelector('[aria-pressed="true"]');
+  if (chosen) tabs.scrollLeft = chosen.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - chosen.offsetWidth) / 2;
+}
+
+function chooseShelf(name) {
+  _homeShelf = name;
+  document.querySelectorAll('.shelves [data-shelf]').forEach(function(el) {
+    var chosen = el.dataset.shelf === name;
+    if (el.classList.contains('rail-card')) { el.classList.toggle('is-chosen', chosen); return; }
+    el.classList.toggle('active', chosen);
+    el.setAttribute('aria-pressed', String(chosen));
+  });
+}
+
 function buildMiniRail(list, label, emptyHTML) {
   if (!list.length) return emptyHTML || '';
   var ids = list.map(function(item) { return item.id; });
@@ -219,22 +256,19 @@ function renderLibraryHome() {
     +     '</div>'
     +     '<div class="resume-actions">'
     +       resumeActions(continueTrack)
-    +       '<button class="sec-action" onclick="switchView(\'upload\')">Import</button>'
+    +       '<button class="sec-action resume-import" onclick="switchView(\'upload\')">Import</button>'
     +     '</div>'
     +   '</div>'
     +   (!_coverDemoActive ? '<div id="discovery">' + discoveryHTML() + '</div>' : '')
     +   buildMomentCards()
-    +   '<div class="rail-grid">'
-    // Played at least twice this week (js/features/listening.js).
-    +     (repeating.length
-            ? '<div class="rail-card"><div class="rail-title">On repeat</div><div class="mini-track-list">' + buildMiniRail(repeating, 'On repeat') + '</div></div>'
-            : '')
-    +     '<div class="rail-card"><div class="rail-title">Recently added</div><div class="mini-track-list">' + buildMiniRail(recentTracks, 'Recently added') + '</div></div>'
-    +     (recentlyPlayed.length
-            ? '<div class="rail-card"><div class="rail-title">Recently played</div><div class="mini-track-list">' + buildMiniRail(recentlyPlayed, 'Recently played') + '</div></div>'
-            : '')
-    +     '<div class="rail-card"><div class="rail-title">Most played</div><div class="mini-track-list">' + buildMiniRail(mostPlayed, 'Most played') + '</div></div>'
-    +     '<div class="rail-card"><div class="rail-title">Rarely played</div><div class="mini-track-list">' + buildMiniRail(hiddenGems, 'Rarely played') + '</div></div>'
-    +   '</div>'
+    +   shelvesHTML([
+          // Played at least twice this week (js/features/listening.js).
+          { name:'On repeat', list:repeating },
+          { name:'Recently added', list:recentTracks },
+          { name:'Recently played', list:recentlyPlayed },
+          { name:'Most played', list:mostPlayed },
+          { name:'Rarely played', list:hiddenGems }
+        ])
     + '</div>';
+  showChosenShelf();
 }

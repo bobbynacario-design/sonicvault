@@ -2673,6 +2673,7 @@ body.light .queue-reorder button{background:rgba(0,0,0,.05)}
 .dist-row{display:grid;grid-template-columns:minmax(92px,150px) minmax(0,1fr) auto;gap:.8rem;align-items:center;padding:.35rem .4rem;border-radius:12px;transition:background .14s ease}
 .dist-row[style*="cursor"]:hover{background:rgba(255,255,255,.05)}
 .dist-label{display:flex;align-items:center;gap:.5rem;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dist-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .dist-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
 .dist-track{height:9px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden}
 .dist-fill{height:100%;border-radius:999px;min-width:4px}
@@ -4594,4 +4595,94 @@ body.light .release-plan,body.light .release-page{color-scheme:light}
 @media(max-width:640px){
   #modal-restore button{min-height:44px;white-space:normal}
   #restore-report summary{padding:.5rem 0}
+}
+
+/* ── One line on a phone (js/features/folds.js) ──────────────────────────── */
+/* Wider screens show each card as it always was: no line to tap, and the
+   wrappers leave no trace in the layout. */
+.fold-head{display:none}
+.fold{min-width:0}
+.fold[hidden]{display:none}
+.folds{display:grid;gap:2.6rem;grid-template-columns:minmax(0,1fr)}
+.shelf-tabs{display:none}
+@media (max-width:640px){
+  /* Insights: every card is one line with its answer, opened by a tap. */
+  .folds{gap:.55rem}
+  .folds .insight-cols{display:contents}
+  .fold-head{
+    display:flex;align-items:center;gap:.8rem;width:100%;min-height:64px;padding:.7rem 1rem;
+    border:0;border-radius:18px;background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer;
+  }
+  .fold-head:active{background:var(--surface-hover)}
+  .fold-copy{flex:1;min-width:0}
+  .fold-title{display:block;font-family:var(--display);font-weight:700;font-size:16px;line-height:1.25}
+  .fold-sum{display:block;margin-top:.15rem;font-size:13px;line-height:1.4;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fold-sum:empty{display:none}
+  .fold-head .ic{flex:none;width:18px;height:18px;color:var(--muted2);transition:transform .2s ease}
+  .fold.is-open .fold-head .ic{transform:rotate(180deg)}
+  .fold:not(.is-open) .fold-body{display:none}
+  .fold-body{padding:1rem 0 1.6rem}
+  /* The line above already says it. */
+  .fold-body .section-title,.fold-body .release-tally{display:none}
+  .fold-body .dist-list,.fold-body .rank-list,.fold-body .health-grid{margin-top:0}
+  .fold-body .week-block .rank-list{margin-top:.7rem}
+  .fold-body .dist-row{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto}
+  .fold-body .tidy-more{min-height:44px;margin-top:0}
+  .fold-body .cost-notes summary{padding:.8rem 0}
+  /* The release page has every check; the list keeps what needs a look. */
+  .fold-body .release-item.is-ok{display:none}
+  #library-health{margin-bottom:.55rem}
+  #publishing{margin-bottom:1.8rem}
+  #publishing .section-head{flex-wrap:nowrap;align-items:center;margin:0;padding:.7rem .7rem .7rem 1rem;border-radius:18px;background:var(--surface)}
+  #publishing .section-title{font-size:16px;line-height:1.25}
+  #publishing .section-sub{font-size:13px;line-height:1.4}
+  #publishing-toggle{flex:none;background:var(--surface-hover);color:var(--text);box-shadow:none}
+  #publishing-panel{margin-top:1rem}
+  #insights-view{gap:2rem}
+  .insight-numbers .section-sub{display:none}
+  .insight-numbers .stat-grid,.week-card .stat-grid{gap:.55rem;margin-top:1rem}
+  .insight-numbers .stat-tile,.week-card .stat-tile{padding:.85rem 1rem;border-radius:18px}
+  .week-card .rank-list{gap:.1rem}
+  .week-card .rank-row{grid-template-columns:44px minmax(0,1fr) auto;padding:.3rem 0}
+  .week-card .rank-row .cover-art{width:44px;height:44px;border-radius:10px}
+
+  /* Home: the songs start sooner. */
+  /* minmax(0,1fr): the rows that scroll sideways would otherwise set the
+     page's width. */
+  .library-home-stack{gap:1.5rem;grid-template-columns:minmax(0,1fr)}
+  #page-library .page-stack{gap:1.8rem;grid-template-columns:minmax(0,1fr)}
+  .moment-grid{margin-top:0}
+  .ask-form .ask-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1rem;padding:0 1rem}
+  .ask-form .ask-chips::-webkit-scrollbar{display:none}
+  .ask-form .create-idea{flex:none;min-height:40px}
+  .resume-strip{row-gap:.7rem}
+  .resume-strip .cover-art{grid-row:1 / 3}
+  .resume-actions{grid-column:2}
+  .resume-actions .sec-action{flex:none}
+  .resume-import{display:none}
+  .resume-kicker{margin-bottom:.3rem}
+  .resume-title{font-size:21px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .resume-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .discover-head:first-child{flex-wrap:nowrap;gap:.4rem}
+  .discover-head:first-child .filter-chip{flex:none;padding-right:.7rem;padding-left:.7rem}
+  .discover-head .filter-chip.active::before{display:none}
+  .search-shell{grid-template-columns:minmax(0,1fr)}
+  .sec-action.moment-play{gap:0;padding:0}
+  /* Songs two by two, as small tiles. */
+  .discover-picks,.shelves .mini-track-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+  .discover-song,.shelves .mini-track-card{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:.6rem;min-height:64px;padding:.45rem;border:0;border-radius:14px;background:var(--surface)}
+  .discover-song .cover-art,.shelves .mini-track-card .cover-art{width:48px;height:48px;border-radius:10px}
+  .discover-song strong,.shelves .mini-track-title{font-size:13px;line-height:1.3;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .discover-song small,.shelves .mini-track-sub{margin-top:.15rem;font-size:11.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .discover-song small{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .shelf-tabs{display:flex;gap:.45rem;overflow-x:auto;scrollbar-width:none;margin:0 -1rem .7rem;padding:0 1rem}
+  .shelf-tabs::-webkit-scrollbar{display:none}
+  .shelf-tabs .filter-chip{flex:none}
+  .shelves .rail-title,.shelves .rail-card:not(.is-chosen){display:none}
+  .filter-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-1rem;margin-left:-1rem;padding:0 1rem}
+  .filter-bar::-webkit-scrollbar{display:none}
+  .filter-bar>*{flex:none}
+}
+@media (max-width:379px){
+  .discover-head:first-child .filter-chip{padding-right:.5rem;padding-left:.5rem}
 }

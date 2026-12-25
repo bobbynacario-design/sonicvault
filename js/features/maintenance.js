@@ -96,7 +96,10 @@ function renderLibraryHealth(pairs) {
   var storage = cloudAudioUsage(tracks.concat(deletedTracks));
   var labels = { duplicates:'Possible duplicates', artwork:'Missing artwork', lyrics:'Missing lyrics', metadata:'Incomplete metadata', unavailable:'Unavailable audio', uncertain:'Could not verify' };
   var selected = report[_healthCategory];
-  root.innerHTML = '<div class="section-inner"><div class="section-head"><div><div class="section-title">Library health</div>'
+  var found = Object.keys(labels).filter(function(key) { return report[key].length; }).map(function(key) {
+    return report[key].length + ' ' + labels[key].toLowerCase();
+  });
+  root.innerHTML = foldHTML('health', 'Library health', '<div class="section-inner"><div class="section-head"><div><div class="section-title">Library health</div>'
     + '<div class="section-sub">Choose a category to review songs. Artwork reflects this device. Audio checks contact each file host.</div></div>'
     + '<button class="sec-action primary" onclick="toggleAudioCheck()">' + (_healthScan ? 'Cancel check' : 'Check audio') + '</button></div>'
     + '<div id="health-progress" role="status" class="section-sub"></div>'
@@ -115,12 +118,13 @@ function renderLibraryHealth(pairs) {
       }).join('') : '<p class="section-sub">No matching issues.</p>') + '</div>' : '')
     + '<div class="maintenance-line"><span>Cloudinary audio · ' + formatFileSize(storage.bytes) + ' recorded across ' + storage.files + ' unique links'
     + (storage.unknown ? ' · ' + storage.unknown + ' sizes unknown' : '') + '<br><small>Estimate includes the recycle bin. Transformed files and account quotas are excluded.</small></span></div>'
-    + '<div id="maintenance-status"></div></div>';
+    + '<div id="maintenance-status"></div></div>', found.join(' · ') || 'Nothing to fix');
   renderAudioCheckProgress(report.unchecked);
   renderMaintenanceStatus();
 }
 
 function reviewHealthIssues() {
+  setFoldOpen('tidy', true);
   _tidy.open[_healthCategory] = true;
   renderTidy();
   var section = document.getElementById('tidy-' + _healthCategory);
@@ -130,6 +134,7 @@ function reviewHealthIssues() {
 function renderAudioCheckProgress(unchecked) {
   var el = document.getElementById('health-progress');
   if (!el) return;
+  if (_healthScan) setFoldSummary('health', 'Checking audio · ' + _healthScan.done + ' of ' + _healthScan.total + ' files');
   el.textContent = _healthScan ? 'Checking audio · ' + _healthScan.done + ' of ' + _healthScan.total + ' files'
     : unchecked ? unchecked + ' audio references not checked yet.' : 'No unchecked remote audio references.';
 }

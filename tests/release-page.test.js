@@ -21,7 +21,7 @@ Object.assign(globalThis, {
   saves: 0, persistTracks: () => { saves++; }, save: (key, value) => { globalThis.savedSettings = value; }, showToast: (text) => { globalThis.toast = text; }, confirm: () => true,
   copyText: async (text) => { globalThis.copied = text; }
 });
-for (const file of ["release", "release-page"]) vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "js", "features", file + ".js"), "utf8"), { filename: file });
+for (const file of ["folds", "release", "release-page"]) vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "js", "features", file + ".js"), "utf8"), { filename: file });
 ["release-card", "release-page", "rp-link", "rp-link-note"].forEach(node);
 
 test("the card lists songs with no other take, and a release leaves the lists for its own", () => {

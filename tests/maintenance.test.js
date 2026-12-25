@@ -58,11 +58,11 @@ function browser() {
     cloudAudioUsage,trackHasArt:()=>true,
     _routeState:{mode:'app'},_coverDemoActive:false,fbOwnerUser:{uid:'owner'},navigator:{onLine:true},
     _aiConfig:null,getPendingWriteKeys:()=>[],summarizeCosts,costInt:n=>String(n),fmtUsd,
-    esc,attr,formatFileSize,backupStamp,AbortController,fetch:async()=>audio(),audioResponseStatus,
+    esc,attr,jsq:s=>"'"+s+"'",icon:()=>'',formatFileSize,backupStamp,AbortController,fetch:async()=>audio(),audioResponseStatus,
     setTimeout,clearTimeout,downloads:[],messages:[],showToast:msg=>v.messages.push(msg)};
   v.window=v;
   vm.createContext(v);
-  for(const file of ['backup','maintenance','restore-preview']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/features',file+'.js'),'utf8'),v);
+  for(const file of ['folds','backup','maintenance','restore-preview']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/features',file+'.js'),'utf8'),v);
   v.downloadBlob=(...args)=>v.downloads.push(args);
   return v;
 }
@@ -294,6 +294,7 @@ test('health categories render escaped song names, edit actions, artwork tools a
   v.selectHealthCategory('artwork');
   assert.match(v.nodes['library-health'].innerHTML,/openReleaseCover/);
   assert.match(v.nodes['library-health'].innerHTML,/&lt;other&gt;/);
+  assert.match(v.nodes['library-health'].innerHTML,/class="fold-sum">1 missing artwork/);
   v.tracks[0].genre='';
   v.selectHealthCategory('metadata');
   assert.match(v.nodes['library-health'].innerHTML,/openEditTrack/);

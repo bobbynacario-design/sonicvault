@@ -97,7 +97,7 @@ function renderShareListens() {
   var el = document.getElementById('share-listens');
   if (!el) return;
   var shared = tracks.filter(function(track) { return track && track.shared; });
-  if (!shared.length) { el.innerHTML = ''; return; }
+  if (!shared.length) { el.innerHTML = ''; setFoldSummary('shares', null); return; }
   if (!_shareListens.data && !_shareListens.loading && !_shareListens.error && _aiConfig && _aiConfig.endpoint) {
     loadShareListens();
     return;
@@ -107,13 +107,21 @@ function renderShareListens() {
   var rows = shared.map(function(track) { return { track:track, s:stats[track.id] || empty }; })
     .sort(function(a, b) { return b.s.plays - a.s.plays || b.s.hearts - a.s.hearts || b.s.last - a.s.last; });
   var body;
+  var line;
   if (!_aiConfig || !_aiConfig.endpoint) {
+    line = 'Connect the AI worker to count plays';
     body = '<p class="listen-note">Connect the AI worker to see plays and hearts on your share links.</p>';
   } else if (_shareListens.error) {
+    line = 'Couldn’t load the counts';
     body = '<p class="listen-note">' + esc(_shareListens.error) + ' <button type="button" class="lyric-undo" onclick="loadShareListens()">Try again</button></p>';
   } else if (!_shareListens.data) {
+    line = 'Counting…';
     body = '<p class="listen-note">Counting…</p>';
   } else {
+    var total = rows.reduce(function(sum, row) { return { plays:sum.plays + row.s.plays, hearts:sum.hearts + row.s.hearts }; }, { plays:0, hearts:0 });
+    line = shared.length + (shared.length === 1 ? ' song' : ' songs') + ' · '
+      + (total.plays ? fmtCompactNumber(total.plays) + (total.plays === 1 ? ' play' : ' plays') : 'no plays yet')
+      + (total.hearts ? ' · ♥ ' + fmtCompactNumber(total.hearts) : '');
     body = '<div class="listen-list">' + rows.map(function(row) {
       var s = row.s;
       var facts = s.plays
@@ -130,6 +138,7 @@ function renderShareListens() {
         + '</div></div>';
     }).join('') + '</div>';
   }
+  setFoldSummary('shares', line);
   el.innerHTML = '<div class="section-card"><div class="section-inner">'
     + '<div class="section-head"><div><div class="section-title">Your share links</div>'
     + '<div class="section-sub">Plays (ten seconds or more) and ♥ from people you’ve sent links to, counted anonymously. Your own plays don’t count.'

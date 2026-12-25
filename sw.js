@@ -97,6 +97,7 @@ var SHELL_ASSETS = [
   './js/features/queue.js',
   './js/features/discovery.js',
   './js/features/home.js',
+  './js/features/folds.js',
   './js/features/insights.js',
   './js/features/listening.js',
   './js/features/tidy.js',

@@ -145,7 +145,7 @@ function releaseFoot() {
 function renderRelease() {
   var el = document.getElementById('release-card');
   if (!el) return;
-  if (!tracks.length || _coverDemoActive) { el.innerHTML = ''; return; }
+  if (!tracks.length || _coverDemoActive) { el.innerHTML = ''; setFoldSummary('release', null); return; }
   var state = releaseState();
   var waiting = !state.planSince && state.suno > 0;
   var body = releaseStartedHTML(state.started);
@@ -158,6 +158,10 @@ function renderRelease() {
       + '</div>'
       + RELEASE_SECTIONS.map(function(section) { return releaseSection(section, groups[section.status]); }).join('');
   }
+  setFoldSummary('release', (state.started.length ? [state.started.length + (state.started.length === 1 ? ' release' : ' releases')] : [])
+    .concat(waiting ? ['Set your Suno plan date to sort your songs'] : RELEASE_SECTIONS.filter(function(section) {
+      return state.groups[section.status].length;
+    }).map(function(section) { return state.groups[section.status].length + ' ' + section.title.toLowerCase(); })).join(' · '));
   el.innerHTML = '<div class="section-card release-card"><div class="section-inner">'
     + '<div class="section-head"><div><div class="section-title">Ready for Spotify?</div>'
     + '<div class="section-sub">Which of your ' + state.total + (state.total === 1 ? ' song' : ' songs') + ' could go out through a distributor such as DistroKid, and what each needs first. It goes by what the vault knows, including the day Suno stamped in each file, not by your Suno account.</div></div></div>'

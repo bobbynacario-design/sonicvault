@@ -76,22 +76,27 @@ function renderCosts() {
   if (typeof renderMaintenanceStatus === 'function') renderMaintenanceStatus();
   var el = document.getElementById('costs-card');
   if (!el) return;
-  if (!_aiConfig || !_aiConfig.endpoint || _coverDemoActive) { el.innerHTML = ''; return; }
+  if (!_aiConfig || !_aiConfig.endpoint || _coverDemoActive) { el.innerHTML = ''; setFoldSummary('costs', null); return; }
   if (!_costs.loading && !_costs.error && (!_costs.data || Date.now() - _costs.at > COSTS_FRESH_MS)) {
     loadCosts();
     return;
   }
   var body;
+  var line;
   var data = _costs.data;
   if (_costs.error && !data) {
+    line = 'Couldn’t load the costs';
     body = '<p class="listen-note">' + esc(_costs.error) + ' <button type="button" class="lyric-undo" onclick="loadCosts()">Try again</button></p>';
   } else if (!data) {
+    line = 'Adding it up…';
     body = '<p class="listen-note">Adding it up…</p>';
   } else if (!data.rows || !data.rows.length) {
+    line = 'Nothing recorded yet';
     body = '<p class="listen-note">Nothing recorded yet. Every AI call the worker makes from now on is counted here.</p>';
   } else {
     var s = summarizeCosts(data.rows, data.today);
     var budget = data.budget || {};
+    line = fmtUsd(s.today) + ' today · ' + fmtUsd(s.month) + ' this month';
     body = '<div class="cost-periods">'
       + [['Today', s.today], ['Last 7 days', s.week], ['This month', s.month], ['Since ' + askDate(s.since), s.all]].map(function(p) {
         return '<div class="stat-tile"><div class="stat-value">' + esc(fmtUsd(p[1])) + '</div><div class="stat-label">' + esc(p[0]) + '</div></div>';
@@ -113,6 +118,7 @@ function renderCosts() {
       + '<p class="cost-line cost-note">Rates as of ' + esc(AI_RATES_AS_OF) + ': Haiku 5.5 $0.10 / $0.50 per million tokens in / out (prompts over 100K tokens $0.50 / $2.50), Sonnet 5.5 $2 / $10, cache reads a tenth of input and cache writes 1.25 times; Lyria 3.5 8¢ a song; Workers AI 1.1¢ per 1,000 neurons past 10,000 free a day. Days run on UTC, turning over at 8am Philippine time. Raw API cost, no markup.'
       + (s.unpriced ? ' A model with no rate in the table is shown unpriced, never guessed.' : '') + '</p>';
   }
+  setFoldSummary('costs', line);
   el.innerHTML = '<div class="section-card"><div class="section-inner">'
     + '<div class="section-head"><div><div class="section-title">AI usage &amp; cost</div>'
     + '<div class="section-sub">Where the AI spend goes. The worker records the tokens and units every call uses; the cost is worked out here from each provider’s published rates.</div></div>'
@@ -157,6 +163,7 @@ function renderAICostSummary() {
 // Straight to the card: switched without the usual scroll to the top,
 // which would otherwise race this one.
 function openCostBreakdown() {
+  setFoldOpen('costs', true);
   switchView('insights', true);
   setTimeout(function() {
     var card = document.getElementById('costs-card');

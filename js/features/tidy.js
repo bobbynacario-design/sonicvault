@@ -212,8 +212,10 @@ function tidyLyricsRow(track) {
 function renderTidy(pairs) {
   var el = document.getElementById('tidy-card');
   if (!el) return;
-  if (!tracks.length || _coverDemoActive) { el.innerHTML = ''; return; }
+  if (!tracks.length || _coverDemoActive) { el.innerHTML = ''; setFoldSummary('tidy', null); return; }
   var state = tidyState(pairs);
+  var waiting = state.duplicates.length + state.lyrics.length + state.undescribed.length + state.takes.length + state.titles.length;
+  setFoldSummary('tidy', waiting ? waiting + (waiting === 1 ? ' thing' : ' things') + ' to look at' : 'Nothing to tidy');
   var sections = [];
 
   sections.push(tidySection('duplicates', 'The same file twice',
