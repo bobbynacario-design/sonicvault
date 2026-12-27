@@ -381,11 +381,12 @@ function renderPlaylists() {
 // ── Cards ──────────────────────────────────────────────────────────────────
 
 // A playlist's artwork: four covers in a square from four tracks up, the
-// first track's cover below that, an empty frame with none.
+// first track's cover below that, an empty frame with none. A smart mix has
+// no playlist, so pl can be null.
 function buildPlaylistArt(pl, items) {
   items = items || getPlaylistTracks(pl);
   if (!items.length) return '<div class="pl-art is-empty" aria-hidden="true">' + icon('playlists') + '</div>';
-  if (items.length < 4 || pl.format === 'album') return '<div class="pl-art" aria-hidden="true">' + buildCoverArt(items[0], 'sm', false) + '</div>';
+  if (items.length < 4 || (pl && pl.format === 'album')) return '<div class="pl-art" aria-hidden="true">' + buildCoverArt(items[0], 'sm', false) + '</div>';
   return '<div class="pl-art is-quad" aria-hidden="true">' + items.slice(0, 4).map(function(track) {
     return buildCoverArt(track, 'sm', false);
   }).join('') + '</div>';

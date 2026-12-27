@@ -107,6 +107,53 @@ test('album order and collection type survive editing and a serialized reload',(
   assert.equal(copy.name,'Sampler');
 });
 
+// A mix has no playlist behind it, and four or more songs get a cover grid.
+function playlistPage() {
+  const v=vault(),els={},{tracks,playlists}=v;
+  const stored={sv_tracks:JSON.stringify(tracks),sv_playlists:JSON.stringify(playlists)};
+  v.localStorage={getItem:key=>stored[key] || null};
+  v.hydrateTrackCache=()=>{};
+  v.getPublicTrackPool=v.getPublicPlaylistList=()=>[];
+  for(const name of ['vault','listening']) loadFeature(v,name);
+  for(let i=0;i<5;i++) v.tracks.push({id:'m'+i,title:'Mix '+i,genre:'Synthwave',mood:'Calm',lyrics:'la',plays:0});
+  v.document.getElementById=id=>els[id] || (els[id]={style:{},innerHTML:'',hidden:false,value:'',textContent:''});
+  v.buildCoverArt=t=>'<i data-cover="'+t.id+'"></i>';
+  v.icon=()=>'';
+  v.projectButton=()=>'';
+  v.playlists.push({id:'big',name:'Big album',format:'album',trackIds:['a','b','c','m0','m1']});
+  return {v,els};
+}
+
+test('the Playlists page draws automatic mixes of four or more songs, then the saved lists',()=>{
+  const {v,els}=playlistPage();
+  v.renderPlaylists();
+  const mix=v.getSmartMixes().find(m=>m.id==='smart:genre:Synthwave');
+  assert.equal(mix.trackIds.length,5);
+  const card=v.buildSmartMixCard(mix);
+  assert.match(card,/is-quad/);
+  assert.equal(card.match(/data-cover/g).length,4);
+  assert.match(els['smart-mix-grid'].innerHTML,/All Synthwave/);
+  assert.equal(els['smart-mix-card'].style.display,'');
+  assert.match(els['collection-filters'].innerHTML,/Albums/);
+  assert.match(els['playlist-grid'].innerHTML,/Big album/);
+  // An album of any length keeps its first cover.
+  assert.equal(v.buildPlaylistArt(v.playlists[1]).match(/data-cover/g).length,1);
+});
+
+test('saving a smart playlist beside automatic mixes closes the window and saves once',()=>{
+  const {v,els}=playlistPage();
+  const closed=[];
+  v.document.getElementById('smart-name').value='Synths';
+  v.document.querySelectorAll=()=>[{name:'genre',value:'Synthwave'}];
+  v.persistPlaylists=()=>{};
+  v.closeModal=id=>closed.push(id);
+  v.viewPlaylist=()=>{};
+  v.saveSmartPlaylist();
+  assert.deepEqual(closed,['modal-smart']);
+  assert.equal(v.playlists.filter(pl=>pl.name==='Synths').length,1);
+  assert.match(els['playlist-grid'].innerHTML,/Synths/);
+});
+
 function player() {
   class Audio extends EventTarget {
     constructor() {
