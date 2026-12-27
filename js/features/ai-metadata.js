@@ -28,7 +28,19 @@ function persistLocalAIConfig() {
   } catch (e) {}
 }
 
+// Nobody types into a field on a page that isn't open. A change there comes
+// from a password manager, and saving it would put a site password over the
+// worker's token here and then in every other browser.
+function aiConfigFieldHidden(field) {
+  var input = document.getElementById('ai-' + field);
+  return !!input && !input.getClientRects().length;
+}
+
 function updateAIConfigField(field, value) {
+  if (aiConfigFieldHidden(field)) {
+    hydrateAIConfigInputs();
+    return;
+  }
   if (!_aiConfig) _aiConfig = { endpoint:'', token:'', model:'', updatedAt:0 };
   _aiConfig[field] = String(value || '').trim();
   _aiConfig.updatedAt = Date.now();
@@ -161,7 +173,7 @@ async function requestRemoteAIMetadata(input, fallback) {
     body = parseJSONFromText(text);
   }
   if (!response.ok) {
-    var failure = new Error((body && body.error) || text || ('AI endpoint failed with ' + response.status));
+    var failure = new Error(workerErrorText(response.status, (body && body.error) || text, !!_aiConfig.token));
     // The worker's daily spend cap: nothing more gets through until tomorrow.
     failure.dailyLimit = !!(body && body.dailyLimit);
     throw failure;

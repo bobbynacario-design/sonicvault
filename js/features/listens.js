@@ -74,7 +74,7 @@ async function loadShareListens() {
     if (_aiConfig.token) headers.Authorization = 'Bearer ' + _aiConfig.token;
     var response = await fetch(new URL('/listens', _aiConfig.endpoint).toString(), { method:'POST', headers:headers, body:'{}' });
     var data = await response.json().catch(function() { return {}; });
-    if (!response.ok) throw new Error(data.error || ('The worker answered ' + response.status + '.'));
+    if (!response.ok) throw new Error(workerErrorText(response.status, data.error, !!_aiConfig.token));
     session.data = data.tracks || {};
     session.at = Date.now();
   } catch (e) {

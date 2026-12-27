@@ -39,6 +39,18 @@ function aiWorkerRecord(config, at) {
   };
 }
 
+// What to tell the owner when the worker says no. It answers a missing token
+// and a wrong one alike, with a bare "Unauthorized.", which says neither what
+// is wrong nor where to put it right.
+function workerErrorText(status, error, hasToken) {
+  if (status === 401) {
+    return hasToken
+      ? 'The AI worker refused the saved access token. Paste it again in Settings, under AI services.'
+      : 'No access token is saved for the AI worker. Add it in Settings, under AI services.';
+  }
+  return error || ('The worker answered ' + status + '.');
+}
+
 // Settings as they go into a backup file: without the worker's access
 // token, which belongs to the vault and the worker, not to a file that may
 // be copied anywhere.

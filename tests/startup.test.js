@@ -120,6 +120,7 @@ test('boot and remote refresh each render the current route once without buildin
     parseRouteState:()=>({mode:'app'}),loadCachedArt:async()=>{},
     renderRouteAwareView:()=>calls.push('route'),
     updateNowPlaying:skip=>assert.equal(skip,true),
+    hydrateAIConfigInputs:()=>calls.push('token field'),
     _publicRoutePayload:null
   });
   app.window=app;
@@ -130,5 +131,5 @@ test('boot and remote refresh each render the current route once without buildin
   }
   vm.runInContext(read('js/boot.js'),app);
   app.refreshAll();
-  assert.deepEqual(calls,['route','route']);
+  assert.deepEqual(calls,['token field','route','route']);
 });

@@ -198,7 +198,7 @@ async function notifyFollowers(id) {
         })
       });
       var data = await response.json().catch(function() { return {}; });
-      if (!response.ok) throw new Error(data.error || ('The worker answered ' + response.status + '.'));
+      if (!response.ok) throw new Error(workerErrorText(response.status, data.error, !!_aiConfig.token));
       totals.sent += data.sent || 0;
       totals.removed += data.removed || 0;
       totals.failed += data.failed || 0;

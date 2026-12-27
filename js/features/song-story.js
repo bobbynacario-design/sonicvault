@@ -111,7 +111,7 @@ async function draftSongStory() {
       body:JSON.stringify({ title:track.title || '', prompt:track.prompt || '', lyrics:getTrackLyrics(track), summary:getTrackSummary(track), notes:notes })
     });
     var data = await response.json().catch(function() { return {}; });
-    if (!response.ok) throw new Error(data.error || ('The worker answered ' + response.status + '.'));
+    if (!response.ok) throw new Error(workerErrorText(response.status, data.error, !!_aiConfig.token));
     if (_songStory.trackId !== track.id || !_songStory.editing) return;
     _songStory.notes = notes;
     _songStory.text = String(data.story || '');

@@ -25,6 +25,9 @@ window.addEventListener('popstate', function() {
 });
 
 updateNowPlaying(true);
+// Filled before the page finishes loading: a password manager puts a saved
+// site password into an empty token field.
+hydrateAIConfigInputs();
 renderRouteAwareView(true);
 observeChromeHeights();
 // A queue restored from localStorage means the last session ended with

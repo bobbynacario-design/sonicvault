@@ -75,7 +75,7 @@ function workerRequest(path, body, signal) {
 
 async function workerError(response) {
   var data = await response.json().catch(function() { return null; });
-  return (data && data.error) || ('The worker answered ' + response.status + '.');
+  return workerErrorText(response.status, data && data.error, !!_aiConfig.token);
 }
 
 // ─── The form ────────────────────────────────────────────────────────────────

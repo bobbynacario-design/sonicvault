@@ -32,7 +32,7 @@ async function loadCosts() {
   try {
     var response = await workerRequest('/costs', {});
     var data = await response.json().catch(function() { return {}; });
-    if (!response.ok) throw new Error(data.error || ('The worker answered ' + response.status + '.'));
+    if (!response.ok) throw new Error(workerErrorText(response.status, data.error, !!_aiConfig.token));
     _costs.data = data;
     _costs.at = Date.now();
   } catch (e) {

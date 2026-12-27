@@ -46,6 +46,14 @@ test("records are trimmed and stamped", () => {
   assert.ok(g.aiWorkerRecord({}, 0).updatedAt > 0);
 });
 
+test("a refused token says what is wrong and where to fix it", () => {
+  assert.match(g.workerErrorText(401, "Unauthorized.", true), /refused the saved access token.*Settings, under AI services/);
+  assert.match(g.workerErrorText(401, "Unauthorized.", false), /No access token is saved.*Settings, under AI services/);
+  // Any other refusal keeps the worker's own reason.
+  assert.equal(g.workerErrorText(502, "Could not reach Anthropic.", true), "Could not reach Anthropic.");
+  assert.equal(g.workerErrorText(500, "", true), "The worker answered 500.");
+});
+
 test("backups leave the worker's token out", () => {
   const settings = { lastPlayedTrackId: "t-1", aiWorker: set(10, "secret") };
   const copy = g.stripVaultSecrets(settings);

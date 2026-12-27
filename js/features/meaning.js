@@ -73,7 +73,7 @@ async function embedTexts(texts) {
     method:'POST', headers:headers, body:JSON.stringify({ texts:texts })
   });
   var data = await response.json().catch(function() { return {}; });
-  if (!response.ok) throw new Error(data.error || ('The worker answered ' + response.status + '.'));
+  if (!response.ok) throw new Error(workerErrorText(response.status, data.error, !!_aiConfig.token));
   if (!Array.isArray(data.vectors) || data.vectors.length !== texts.length) throw new Error('The worker sent no vectors.');
   return data.vectors;
 }
