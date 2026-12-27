@@ -10,14 +10,16 @@ const vm = require("node:vm");
 
 const ROOT = path.join(__dirname, "..", "..");
 
-function loadDataScripts() {
+function loadDataScripts(context) {
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const files = [...html.matchAll(/<script src="(?:\.\/)?(js\/data\/[^"?]+)/g)].map((m) => m[1]);
   if (!files.length) throw new Error("index.html loads no js/data scripts");
   for (const file of files) {
-    vm.runInThisContext(fs.readFileSync(path.join(ROOT, file), "utf8"), { filename: file });
+    const script = new vm.Script(fs.readFileSync(path.join(ROOT, file), "utf8"), { filename: file });
+    if (context) script.runInContext(context);
+    else script.runInThisContext();
   }
-  return globalThis;
+  return context || globalThis;
 }
 
 module.exports = { loadDataScripts };

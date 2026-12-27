@@ -118,7 +118,8 @@ function versionListHTML(track) {
         + (sungCheckSummary(take) ? ' · ' + sungCheckSummary(take) : '') + '</span>'
         + (winning ? '<span class="version-winning" title="' + attr(win.plays + ' plays to ' + win.runnerUpPlays + ' in the last 60 days') + '">Winning</span>' : '')
         + (isMain ? '<span class="version-main">Main</span>' : '<button type="button" class="sec-action" onclick="event.stopPropagation();setMainVersion(' + jsq(take.id) + ')">Make main</button>')
-        + '<button type="button" class="sec-action" onclick="event.stopPropagation();playVersion(' + jsq(take.id) + ', ' + jsq(track.id) + ')">' + (isCurrent && _isPlaying ? 'Pause' : 'Play') + '</button>'
+        + '<button type="button" class="sec-action" onclick="event.stopPropagation();openSongWorkspace(' + attr(JSON.stringify(take.id)) + ')">Workspace</button>'
+        + (window._coverDemoActive ? '' : '<button type="button" class="sec-action" onclick="event.stopPropagation();playVersion(' + jsq(take.id) + ', ' + jsq(track.id) + ')">' + (isCurrent && _isPlaying ? 'Pause' : 'Play') + '</button>')
         + '</div>';
     }).join('')
     + '</div>';
@@ -164,10 +165,13 @@ function setMainVersion(id) {
 function renderPlayerVersions(track) {
   var el = document.getElementById('xp-versions');
   if (!el) return;
-  var group = track && getVersionGroup(track);
-  if (!group) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!track || _routeState.mode !== 'app') { el.hidden = true; el.innerHTML = ''; return; }
+  var group = getVersionGroup(track);
   el.hidden = false;
-  el.innerHTML = '<span>' + versionLabel(track, group) + ' of ' + group.length + '</span>'
+  el.innerHTML = '<button type="button" class="version-switch" onclick="closeModal(&quot;modal-now-playing&quot;);openSongWorkspace('
+    + attr(JSON.stringify(track.id)) + ')">Song workspace</button>';
+  if (!group) return;
+  el.innerHTML += '<span>' + versionLabel(track, group) + ' of ' + group.length + '</span>'
     + group.filter(function(take) { return take !== track; }).map(function(take) {
       return '<button type="button" class="version-switch" onclick="switchToVersion(' + jsq(take.id) + ')">Switch to ' + versionLabel(take, group).toLowerCase() + '</button>';
     }).join('')

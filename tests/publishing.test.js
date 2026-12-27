@@ -111,11 +111,35 @@ function panel() {
     fbListShares:async()=>inventory.map(r=>r.kind==='artist'?{...r,profile:{...profile,songs:['a']}}:r),
     confirm:()=>true,revokeShare:async()=>true,tracks:[{id:'a',shared:true}],playlists:[{id:'p',shared:true}],
     getVaultTrack:id=>v.tracks.find(t=>t.id===id),persistTracks(){},persistPlaylists(){},renderPlaylists(){},
-    renderInsights(){},renderTracks(){},renderShareNotify(){},openShareLinkModal:(...args)=>v.modal=args};
+    renderShareListens(){ v.listenRenders=(v.listenRenders||0)+1; },renderTracks(){},renderShareNotify(){},openShareLinkModal:(...args)=>v.modal=args};
   v.window=v;
   vm.runInNewContext(source('features/publishing.js'),v);
   return {v,elements};
 }
+
+test('opening Publishing loads inventory once, keeps edits on sync and clears them on sign-out',async()=>{
+  const {v,elements}=panel();
+  let reads=0;
+  v.foldHTML=(key,title,body)=>body;
+  v.fbListShares=async()=>{ reads++; return inventory; };
+  v.renderPublishingPage(true);
+  await Promise.resolve();
+  assert.equal(reads,1);
+  assert.equal(elements['publishing-panel'].hidden,false);
+  const editor=v.document.getElementById('artist-editor');
+  editor.hidden=false;
+  editor.innerHTML='draft';
+  v.renderPublishingPage(false);
+  assert.equal(reads,1);
+  assert.equal(elements['artist-editor'].innerHTML,'draft');
+  assert.match(elements['publishing-stats'].innerHTML,/share-listens/);
+  v.fbOwnerUser=null;
+  v.renderPublishingPage(false);
+  assert.equal(elements['artist-editor'].innerHTML,'');
+  assert.equal(elements['publishing-stats'].innerHTML,'');
+  assert.equal(elements['publishing-panel'].hidden,true);
+  assert.equal(elements['publishing-toggle'].hidden,true);
+});
 
 test('publishing is unavailable to visitors, demo sessions and public routes',async()=>{
   for (const patch of [{fbOwnerUser:null},{_coverDemoActive:true},{_routeState:{mode:'artist'}}]) {

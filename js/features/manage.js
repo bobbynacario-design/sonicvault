@@ -4,16 +4,30 @@ function matchSmartTracks(list, rules) {
   // Imported tracks typically store the date without a time.
   var today = new Date().toISOString().slice(0, 10);
   var cutoff = rules.days ? Date.parse(today) - (Number(rules.days) - 1) * 86400000 : 0;
+  var conditions = [];
+  ['genre','mood','source','energy'].forEach(function(key) {
+    if (rules[key]) conditions.push(function(t) { return lower(t[key === 'energy' ? 'aiEnergy' : key]) === lower(rules[key]); });
+  });
+  if (rules.tag) conditions.push(function(t) { return getTrackTags(t).concat(getTrackAITags(t)).map(lower).includes(lower(rules.tag)); });
+  if (rules.query) conditions.push(function(t) { return lower([t.title,t.prompt,t.lyrics,t.fileName].join(' ')).includes(lower(rules.query)); });
+  if (rules.favorite) conditions.push(function(t) { return (t.favorite === true) === (rules.favorite === 'yes'); });
+  if (rules.minRating) conditions.push(function(t) { return Number(t.rating || 0) >= Number(rules.minRating); });
+  if (rules.minPlays != null && rules.minPlays !== '') conditions.push(function(t) { return Number(t.plays || 0) >= Number(rules.minPlays); });
+  if (rules.maxPlays != null && rules.maxPlays !== '') conditions.push(function(t) { return Number(t.plays || 0) <= Number(rules.maxPlays); });
+  if (cutoff) conditions.push(function(t) { return trackTimestamp(t) >= cutoff; });
+  if (rules.collection) {
+    var source = playlists.find(function(pl) { return pl.id === rules.collection && !pl.rules; });
+    var members = new Set(source ? source.trackIds : []);
+    conditions.push(function(t) { return members.has(t.id); });
+  }
   return list.filter(function(t) {
-    return (!rules.genre || lower(t.genre) === lower(rules.genre))
-      && (!rules.mood || lower(t.mood) === lower(rules.mood))
-      && (!rules.source || lower(t.source) === lower(rules.source))
-      && (!rules.energy || lower(t.aiEnergy) === lower(rules.energy))
-      && (!rules.tag || getTrackTags(t).concat(getTrackAITags(t)).map(lower).includes(lower(rules.tag)))
-      && (!rules.query || lower([t.title, t.prompt, t.lyrics, t.fileName].join(' ')).includes(lower(rules.query)))
-      && (rules.maxPlays == null || rules.maxPlays === '' || Number(t.plays || 0) <= Number(rules.maxPlays))
-      && (!cutoff || trackTimestamp(t) >= cutoff);
-  }).sort(compareNewestFirst);
+    return conditions[rules.match === 'any' ? 'some' : 'every'](function(test) { return test(t); });
+  }).sort(function(a,b) {
+    var diff = rules.order === 'stars' ? (b.rating || 0) - (a.rating || 0)
+      : rules.order === 'plays' ? (b.plays || 0) - (a.plays || 0)
+      : rules.order === 'title' ? String(a.title || '').localeCompare(b.title || '') : 0;
+    return diff || compareNewestFirst(a,b);
+  });
 }
 
 function playlistSongIds(pl) {
@@ -36,6 +50,11 @@ function openSmartEditor(id) {
   manageOptions();
   var form = document.getElementById('smart-form');
   form.reset();
+  var sources = playlists.filter(function(item) { return !item.rules && ['album','collection'].includes(item.format); });
+  var saved = pl && pl.rules.collection;
+  document.getElementById('smart-collection').innerHTML = '<option value="">Any</option>'
+    + sources.map(function(item) { return '<option value="' + attr(item.id) + '">' + esc(item.name) + '</option>'; }).join('')
+    + (saved && !sources.some(function(item) { return item.id === saved; }) ? '<option value="' + attr(saved) + '">Unavailable collection</option>' : '');
   form.elements.namedItem('title').value = pl ? pl.name : '';
   Array.from(form.querySelectorAll('[data-rule]')).forEach(function(input) {
     input.value = pl ? (pl.rules[input.name] ?? '') : '';
@@ -61,7 +80,10 @@ function previewSmart() {
 function saveSmartPlaylist() {
   var name = document.getElementById('smart-name').value.trim();
   var rules = readSmartRules();
-  if (!name || !Object.keys(rules).length) { showToast('Enter a name and at least one rule'); return; }
+  if (!name || !Object.keys(rules).some(function(k) { return k !== 'order' && k !== 'match'; })) { showToast('Enter a name and at least one rule'); return; }
+  if (rules.match !== 'any' && rules.minPlays && rules.maxPlays && Number(rules.minPlays) > Number(rules.maxPlays)) {
+    showToast('Minimum plays exceeds maximum plays'); return;
+  }
   var pl = _smartEditId ? playlists.find(function(p) { return p.id === _smartEditId; }) : null;
   if (_smartEditId && (!pl || !pl.rules)) { showToast('Playlist no longer available'); return; }
   if (!pl) {
@@ -70,8 +92,17 @@ function saveSmartPlaylist() {
   }
   pl.name = name;
   pl.rules = rules;
-  var labels = { query:'Contains', genre:'Genre', mood:'Mood', source:'Source', energy:'Energy', tag:'Tag', maxPlays:'Max plays', days:'Days since import (including today)' };
-  pl.desc = Object.keys(rules).map(function(k) { return labels[k] + ' ' + rules[k]; }).join(' · ');
+  _collectionFilter = 'smart';
+  var labels = { minPlays:'Min plays', minRating:'Min stars', favorite:'Favorite', query:'Contains', genre:'Genre', mood:'Mood', source:'Source', energy:'Energy', tag:'Tag', maxPlays:'Max plays', days:'Days since import (including today)' };
+  pl.desc = (rules.match === 'any' ? 'Any of · ' : '') + Object.keys(rules).filter(function(k) {
+    return k !== 'order' && k !== 'match';
+  }).map(function(k) {
+    if (k === 'collection') {
+      var item = playlists.find(function(row) { return row.id === rules.collection; });
+      return item ? item.name : 'Unavailable collection';
+    }
+    return labels[k] + ' ' + rules[k];
+  }).join(' · ');
   persistPlaylists();
   if (typeof scheduleOfflineTopUp === 'function') scheduleOfflineTopUp();
   renderPlaylists();

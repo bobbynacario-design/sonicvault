@@ -18,6 +18,7 @@ test("newest-first sorts by date, and same-day imports by their id epoch", () =>
 test("track and playlist ids carry their creation epoch", () => {
   assert.equal(g.trackIdTimestamp({ id: "t-1740000000000" }), 1740000000000);
   assert.equal(g.trackIdTimestamp({ id: "demo-cover-1" }), 0);
+  assert.equal(g.trackIdTimestamp({ id: "watch-abc", importedAt: 1740000000001 }), 1740000000001);
   assert.equal(g.playlistTimestamp({ id: "pl-123" }), 123);
   assert.equal(g.playlistTimestamp(null), 0);
 });

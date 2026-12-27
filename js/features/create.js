@@ -30,7 +30,7 @@ var _createTicker = null;
 var _createPreview = new Audio();
 var _createPreviewId = '';
 
-// The switch sits with the AI worker's settings on Import and travels with the
+// The switch sits with the AI worker's settings in AI services and travels with the
 // vault's settings. Nothing here can tell that billing is on: a key without it
 // passes checkCreateReady and is only turned down when a song is asked for.
 function lyriaOn() {
@@ -178,11 +178,7 @@ async function checkCreateReady() {
 }
 
 function openAIWorkerSettings() {
-  switchView('upload');
-  setTimeout(function() {
-    var card = document.getElementById('ai-worker-card');
-    if (card) card.scrollIntoView({ behavior: motionAllowed() ? 'smooth' : 'auto', block:'start' });
-  }, 60);
+  switchView('settings');
 }
 
 function renderCreateSetup() {
@@ -433,7 +429,7 @@ function paintTakePreview() {
   _createPreview.addEventListener(name, paintTakePreview);
 });
 // The vault's player and a take never play over each other.
-_audio.addEventListener('play', stopTakePreview);
+onPlayerEvent('play', stopTakePreview);
 
 // ─── Keeping a take ──────────────────────────────────────────────────────────
 
@@ -611,7 +607,6 @@ function renderTakes() {
 
 function renderCreate() {
   renderSongLab();
-  renderProjects();
   renderTakes();
   var card = document.getElementById('create-lyria-card');
   if (card) card.hidden = !lyriaOn();

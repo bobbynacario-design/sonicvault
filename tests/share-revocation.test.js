@@ -8,7 +8,7 @@ function vault() {
   const ctx = vm.createContext({
     tracks: [{ id: 'a', shared: true, plays: 3 }, { id: 'b', plays: 2 }],
     playlists: [{ id: 'p', shared: true, trackIds: ['a'] }],
-    _audio: { addEventListener() {} }, document: { addEventListener() {} }, navigator: { onLine: true },
+    onPlayerEvent(){}, _audio: { addEventListener() {} }, document: { addEventListener() {} }, navigator: { onLine: true },
     console: { error() {} }, setTimeout: fn => fn(), confirm: () => true,
     _playQueueIds: [], deletedTracks: [], deletedPlaylists: [], _currentTrack: null, messages: [], writes: [], closed: false,
     getTrackById: id => ctx.tracks.find(t => t.id === id),

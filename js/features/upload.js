@@ -243,6 +243,7 @@ function renderUploadEditor() {
   el.innerHTML = ''
     + '<div class="upload-editor-card">'
     +   lyricsBanner
+    +   importLinkHintHTML(item)
     +   '<div class="upload-editor-head"><div class="upload-editor-copy"><div class="section-kicker">Focused release</div><div class="section-title">' + esc(item.title || 'Untitled release') + '</div><div class="upload-editor-meta">' + esc(item.file.name) + ' / ' + formatFileSize(item.file.size) + ' / ' + (item.duration ? fmtTime(item.duration) : 'Length pending') + '</div></div><div class="upload-editor-nav"><button class="sec-action" onclick="stepUploadFocus(-1)"' + (_pendingUploads[0] && _pendingUploads[0].id === item.id ? ' disabled' : '') + '>Prev</button><button class="sec-action" onclick="stepUploadFocus(1)"' + (_pendingUploads[_pendingUploads.length - 1] && _pendingUploads[_pendingUploads.length - 1].id === item.id ? ' disabled' : '') + '>Next</button><div class="upload-queue-status">' + esc(item.status === 'done' ? 'Saved to vault' : item.status === 'error' ? 'Needs retry' : item.status === 'uploading' ? 'Uploading now' : importBlocker(item) || 'Ready to save') + '</div></div></div>'
     +   buildCoverArt(item, 'md', true)
     +   '<div class="form-grid">'
@@ -265,6 +266,7 @@ function buildSelectOptions(list, current) {
 }
 
 function renderPendingPreview(previewOnly) {
+  if (!previewOnly && _importSaved.length) renderImportResults();
   var el = document.getElementById('upload-preview');
   if (!el) return;
   updateAIConfigStatus();
@@ -466,7 +468,7 @@ function addTracksToVault(createdTracks) {
   });
   saveWaveformCache();
   tracks = createdTracks.concat(tracks);
-  persistTracks();
+  persistImportedTracks(createdTracks);
 }
 
 var dropZone = document.getElementById('upload-drop');

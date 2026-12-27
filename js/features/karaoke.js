@@ -18,17 +18,7 @@ var KARAOKE_BACKGROUNDS = [
 ];
 var _karaoke = null;         // { trackId, key, index, words: { line: [...] }, playing, frame }
 
-// The vault's copy, or on a share page the shared song itself.
-function karaokeTrack() {
-  if (!_currentTrack) return null;
-  return getVaultTrack(_currentTrack.id) || (hasLyrics(_currentTrack) ? _currentTrack : null);
-}
-
-function karaokeAvailable(track) {
-  return !!(track && hasLyrics(track) && hasUsableLyricTimes(track));
-}
-
-function openKaraoke() {
+function startKaraoke() {
   var track = karaokeTrack();
   if (!karaokeAvailable(track)) return;
   _karaoke = { trackId:'', key:'', index:-2, words:{}, playing:null, frame:0, level:-1 };
@@ -247,10 +237,4 @@ function paintKaraokeLevel(track, t) {
   if (Math.abs(level - _karaoke.level) < .01) return;
   _karaoke.level = level;
   document.getElementById('karaoke-backdrop').style.setProperty('--k-level', level.toFixed(3));
-}
-
-// The Karaoke button in the expanded player's lyrics card.
-function renderKaraokeButton() {
-  var btn = document.getElementById('xp-karaoke-btn');
-  if (btn) btn.hidden = !karaokeAvailable(karaokeTrack());
 }

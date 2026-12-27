@@ -120,13 +120,25 @@ function scrollContentToTop(smooth) {
   window.scrollTo({ top:0, behavior:behavior });
 }
 
+// Secondary sections share the main tab and keep both forms in the DOM.
+// Changing sections must not reset an import, an artist edit or a song draft.
+var _viewParents = { search:'library', manage:'library', projects:'create', publishing:'insights', backup:'settings' };
+
 function syncNavState(view, isPublic) {
   document.body.classList.toggle('public-route', !!isPublic);
   if (typeof renderSyncStatus === 'function') renderSyncStatus();
   document.querySelectorAll('.group-tab').forEach(function(tab) { tab.classList.remove('active'); });
   document.querySelectorAll('.mobile-tab').forEach(function(tab) { tab.classList.remove('active'); });
+  document.querySelectorAll('.vault-tools button').forEach(function(button) {
+    var active = !isPublic && (button.id === 'quick-search' ? view === 'search' : view === 'settings' || view === 'backup');
+    button.classList.toggle('active',active);
+    if (active) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
   if (isPublic) return;
-  if (view === 'release') view = 'insights';   // a song's release page belongs to it
+  if (view === 'release') view = _releasePage.from || 'insights';
+  if (view === 'workspace') view = _songWorkspace.from;
+  view = _viewParents[view] || view;
   var navTab = document.getElementById('gtab-' + view);
   if (navTab) navTab.classList.add('active');
   var mobileTab = document.getElementById('mob-' + view);
@@ -142,22 +154,70 @@ function updatePageChrome(title, tintTrack) {
   if (tintTrack) applyTrackTint(tintTrack);
 }
 
+var _searchOrigin = 'library';
+var _manageOrigin = 'library';
+
+function openLibrarySearch() {
+  if (_routeState.mode !== 'app') return;
+  if (_activeView !== 'search') _searchOrigin = _activeView === 'manage' ? 'library' : _activeView;
+  switchView('search',true);
+  scrollContentToTop(false);
+  var input = document.getElementById('search-input');
+  input.focus({preventScroll:true});
+  input.select();
+}
+
+function closeLibrarySearch() {
+  switchView(_searchOrigin);
+  document.getElementById('quick-search').focus({preventScroll:true});
+}
+
+function openLibraryManage() {
+  _manageOrigin = _activeView === 'search' ? 'search' : 'library';
+  switchView('manage');
+}
+
+function closeLibraryManage() {
+  switchView(_manageOrigin,true);
+  document.getElementById('browse-panel').scrollIntoView({block:'start'});
+  document.getElementById('library-manage').focus({preventScroll:true});
+}
+
 function switchView(view) {
   var skipRoute = arguments[1];
+  var entering = view !== _activeView;
   _activeView = view;
   if (!skipRoute && _routeState.mode !== 'app') {
     navigateToApp(view);
     return;
   }
-  setActivePage('page-' + view);
+  var page = view === 'manage' ? view : _viewParents[view] || view;
+  setActivePage('page-' + page);
+  document.querySelectorAll('#page-' + page + ' [data-section]').forEach(function(tab) {
+    var section = tab.dataset.section;
+    tab.setAttribute('aria-pressed',String(view === section));
+    document.getElementById('section-' + section).hidden = view !== section;
+  });
   syncNavState(view, false);
-  if (view === 'library') renderTracks();
+  if (page === 'library') {
+    var searching = view === 'search';
+    document.getElementById('page-library').classList.toggle('searching',searching);
+    document.getElementById('library-heading').textContent = searching ? 'Search' : 'Library';
+    document.getElementById('search-done').hidden = !searching;
+    if (searching) renderTrackList();
+    else renderTracks();
+  }
+  if (view === 'manage') renderLibraryManage();
   if (view === 'playlists') renderPlaylists();
   if (view === 'create') renderCreate();
+  if (view === 'projects') renderProjects();
   if (view === 'upload') renderPendingPreview();
-  if (view === 'upload' && typeof renderAICostSummary === 'function') renderAICostSummary();
+  if (view === 'settings') updateAIConfigStatus();
+  if (view === 'backup') renderBackupPanel();
   if (view === 'insights') renderInsights();
+  if (view === 'publishing') renderPublishingPage(entering);
   if (view === 'release') renderReleasePage();
+  if (view === 'workspace') renderSongWorkspace();
   updatePageChrome(null, _currentTrack || null);
   if (!skipRoute) scrollContentToTop(true);
 }
@@ -236,7 +296,6 @@ function renderRouteAwareView(skipScroll) {
     _publicRoutePayload = null;
     window._publicShareData = null;
     switchView(_activeView || 'library', true);
-    updatePageChrome(null, _currentTrack || null);
   }
   if (!skipScroll) scrollContentToTop(true);
   // Leaving a share link for the app itself meets the sign-in page.

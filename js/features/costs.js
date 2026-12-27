@@ -130,7 +130,7 @@ function renderCosts() {
     + '</div></div>';
 }
 
-// The line on the AI worker card (Import): what was spent today and this
+// The line on the AI worker card (Settings): what was spent today and this
 // month, today's Claude cap, and the way to the breakdown on Insights. It
 // loads the ledger when that page opens, sharing it with the Insights card.
 function renderAICostSummary() {
@@ -139,7 +139,7 @@ function renderAICostSummary() {
   if (!_aiConfig || !_aiConfig.endpoint || !_aiConfig.token || _coverDemoActive) { el.hidden = true; return; }
   el.hidden = false;
   var stale = !_costs.data || Date.now() - _costs.at > COSTS_FRESH_MS;
-  if (stale && !_costs.loading && !_costs.error && typeof _activeView !== 'undefined' && _activeView === 'upload') {
+  if (stale && !_costs.loading && !_costs.error && typeof _activeView !== 'undefined' && _activeView === 'settings') {
     loadCosts();
     return;
   }

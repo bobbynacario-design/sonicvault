@@ -8,35 +8,52 @@
 
 var _compare = null;   // { takes: [{ track, audio, times, gain }], active, playing, frame }
 
-function openCompareTakes(id, selection, projectId) {
+function startCompareTakes(id, selection, projectId) {
   var track = getVaultTrack(id);
   var group = selection || (track && getVersionGroup(track));
   if (!group || group.length < 2) { showToast('This song has only one take.'); return; }
   closeCompareAudio();
   if (_isPlaying) togglePlayback();
   var gains = matchTakeLoudness(group.map(function(take) { return take.lufs; }));
-  var takes = group.slice(0, 4).map(function(take, i) {
-    var audio = new Audio();
-    audio.preload = 'auto';
-    audio.src = take.audioURL || take.audioData || '';
-    audio.addEventListener('ended', function() {
-      if (_compare && _compare.takes[_compare.active] && _compare.takes[_compare.active].audio === audio) {
-        _compare.playing = false;
-        renderCompare();
-      }
-    });
-    return { track:take, audio:audio, gain:gains[i], times:null };
+  var takes = group.map(function(take, i) {
+    return { track:take, audio:null, gain:gains[i], times:null };
   });
   var start = Math.max(0, takes.findIndex(function(take) { return take.track.id === id; }));
-  _compare = { projectId:projectId, takes:takes, active:start, playing:false, frame:0, song:baseSongTitle(track.title) || track.title || 'Untitled' };
-  applyCompareVolumes();
+  _compare = { projectId:projectId, takes:takes, loaded:[], active:start, playing:false, frame:0, song:baseSongTitle(track.title) || track.title || 'Untitled' };
+  // Keep the selected take most recently used, even when it is the fifth or later.
+  takes.filter(function(take, i) { return i !== start; }).slice(0, 3).forEach(loadCompareAudio);
+  loadCompareAudio(takes[start]);
   openModal('modal-compare');
   renderCompare();
   compareFrame();
 }
 
-function compareCurrentTrack() {
-  if (_currentTrack) openCompareTakes(_currentTrack.id);
+function releaseCompareAudio(take) {
+  var audio = take.audio;
+  take.audio = null;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+}
+
+// All versions are selectable. Only the four most recently used stay buffered.
+function loadCompareAudio(take) {
+  var loaded = _compare.loaded;
+  if (take.audio) loaded.splice(loaded.indexOf(take), 1);
+  else {
+    if (loaded.length === 4) releaseCompareAudio(loaded.shift());
+    var audio = take.audio = new Audio();
+    audio.preload = 'auto';
+    audio.src = take.track.audioURL || take.track.audioData || '';
+    audio.addEventListener('ended', function() {
+      if (_compare && _compare.takes[_compare.active].audio === audio) {
+        _compare.playing = false;
+        renderCompare();
+      }
+    });
+  }
+  loaded.push(take);
+  applyCompareVolumes();
 }
 
 // Called by closeModal however the dialog closes.
@@ -47,17 +64,13 @@ function onCompareClosed() {
 function closeCompareAudio() {
   if (!_compare) return;
   cancelAnimationFrame(_compare.frame);
-  _compare.takes.forEach(function(take) {
-    take.audio.pause();
-    take.audio.removeAttribute('src');
-    take.audio.load();
-  });
+  _compare.loaded.forEach(releaseCompareAudio);
   _compare = null;
 }
 
 function applyCompareVolumes() {
   if (!_compare) return;
-  _compare.takes.forEach(function(take) {
+  _compare.loaded.forEach(function(take) {
     try { take.audio.volume = Math.max(0, Math.min(1, _userVolume * take.gain)); } catch (e) {}
   });
 }
@@ -75,6 +88,7 @@ function switchCompareTake(index) {
   if (!_compare || index === _compare.active || !_compare.takes[index]) return;
   var from = _compare.takes[_compare.active];
   var to = _compare.takes[index];
+  loadCompareAudio(to);
   var at = mapTakeTime(compareTimes(from), compareTimes(to), from.audio.currentTime || 0, to.audio.duration || to.track.duration);
   from.audio.pause();
   try { to.audio.currentTime = at; } catch (e) {}
@@ -131,12 +145,14 @@ function renderCompare() {
       + '<button type="button" class="compare-pick" aria-pressed="' + active + '" onclick="switchCompareTake(' + i + ')">'
       +   buildCoverArt(take.track, 'xs', false)
       +   '<span class="compare-name">' + esc(project ? (i + 1) + ' · ' + take.track.title : versionLabel(take.track, group)) + (active ? ' <span class="compare-now">' + (_compare.playing ? 'Playing' : 'Selected') + '</span>' : '') + '</span>'
-      +   '<span class="compare-facts">' + fmtTime(take.audio.duration || take.track.duration || 0) + ' · ' + fmtCompactNumber(take.track.plays || 0) + (Number(take.track.plays) === 1 ? ' play' : ' plays') + '</span>'
+      +   '<span class="compare-facts">' + fmtTime((take.audio && take.audio.duration) || take.track.duration || 0) + ' · ' + fmtCompactNumber(take.track.plays || 0) + (Number(take.track.plays) === 1 ? ' play' : ' plays') + '</span>'
       +   '<span class="compare-check">' + esc(check || (hasLyrics(take.track) ? 'Sung check not run yet' : 'Instrumental')) + '</span>'
       + '</button>'
       + (project ? (isMain ? '<span class="version-main">Master</span>' : project.published ? '' : projectButton('Set master', 'makeCompareMain(' + i + ')')) : isMain ? '<span class="version-main">Main</span>' : '<button type="button" class="sec-action compare-main" onclick="makeCompareMain(' + i + ')">Make main</button>')
       + '</div>';
   }).join('');
+  var selected = document.querySelector('#compare-takes .compare-take.active');
+  if (selected && group.length > 4) selected.scrollIntoView({block:'nearest'});
   var measured = _compare.takes.filter(function(take) { return isMeasuredLoudness(take.track.lufs) && take.track.lufs > -60; }).length;
   document.getElementById('compare-note').textContent = !volumeControllable()
     ? 'Tap a take to switch to it at the same place in the song. (This device plays each take at its own loudness.)'
@@ -179,10 +195,3 @@ document.addEventListener('keydown', function(e) {
     switchCompareTake((_compare.active + (e.key === 'ArrowRight' ? 1 : n - 1)) % n);
   }
 });
-
-// The "Compare takes" item in the menu of a song with more than one take.
-function compareMenuItem(track) {
-  var group = getVersionGroup(track);
-  if (!group || group.length < 2) return '';
-  return '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openCompareTakes(' + jsq(track.id) + ')">Compare takes</button>';
-}

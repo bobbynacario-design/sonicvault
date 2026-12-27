@@ -28,6 +28,8 @@ function commitProjects(list) {
     songProjects = list;
   }
   renderProjects();
+  if (window._activeView === 'workspace') renderSongWorkspace();
+  if (window._activeView === 'library') renderLibraryHome();
   return true;
 }
 
@@ -41,7 +43,6 @@ function updateProject(change) {
 
 function selectProject(id) {
   _projectId = id;
-  setFoldOpen('projects', true);
   renderProjects();
 }
 
@@ -150,6 +151,7 @@ function submitProjectEditor(form) {
       return true;
     });
     if (!ok) return;
+    if (mode === 'takes') reconcileImportMembership(p,activeProject());
   }
   closeModal('modal-project');
 }
@@ -170,7 +172,7 @@ function toggleProjectCheck(key, checked) {
     p.updated = now;
     return true;
   })) renderProjects();
-  var field = document.getElementById('project-check-' + key);
+  var field = document.getElementById((window._activeView === 'workspace' ? 'song-' : '') + 'project-check-' + key);
   if (field) field.focus({ preventScroll:true });
 }
 
@@ -189,21 +191,24 @@ function toggleProjectPublication() {
 function deleteSongProject() {
   var p = activeProject();
   if (!p || !confirm('Delete the project “' + p.title + '” and its draft history permanently? Your tracks and Song Lab originals stay in the vault.')) return;
-  commitProjects(projectList().filter(function(item) { return item.id !== p.id; }));
+  if (commitProjects(projectList().filter(function(item) { return item.id !== p.id; }))) reconcileImportMembership(p,null);
 }
 
 function useProjectDraft(index) {
   var p = activeProject(), d = p && p.drafts[index];
   if (_coverDemoActive || !d || !confirm('Replace the current Lyria form with this draft?')) return;
+  switchView('create', true);
   fillLyriaDraft(d);
 }
 
-function projectDraftHTML(p) {
+function projectDraftHTML(p, recording) {
   return '<div class="project-bar"><h3>Draft history</h3>'
     + (p.published ? '' : projectButton(p.drafts.length ? 'New revision' : 'Write draft', "openProjectEditor('draft')")
       + (!_coverDemoActive && songLabDrafts().length ? projectButton('From Song Lab', "openProjectEditor('lab')") : ''))
     + '</div>' + p.drafts.map(function(d,i) {
-      return '<details class="project-draft"><summary>Draft ' + (p.drafts.length - i) + ' · ' + esc(d.title) + ' · ' + esc(new Date(d.at).toLocaleDateString()) + '</summary>'
+      var link = recording && recording.importLink;
+      var linked = link && link.projectId === p.id && link.revision === p.drafts.length - i;
+      return '<details class="project-draft"><summary>' + (linked ? 'Linked · ' : '') + 'Draft ' + (p.drafts.length - i) + ' · ' + esc(d.title) + ' · ' + esc(new Date(d.at).toLocaleDateString()) + '</summary>'
         + '<p>' + esc(d.style) + '</p><div class="project-words">' + esc(d.lyrics) + '</div><div class="project-bar">'
         + (p.published ? '' : projectButton('Revise this draft', 'openProjectEditor("draft",' + i + ')'))
         + (_coverDemoActive || !lyriaOn() ? '' : projectButton('Use with Lyria', 'useProjectDraft(' + i + ')')) + '</div></details>';
@@ -214,7 +219,7 @@ function projectTakesHTML(p, state) {
   var missing = p.takes.length - state.takes.length;
   return '<div class="project-bar"><h3>Recordings</h3>'
     + (!p.published && (tracks.length || missing) ? projectButton('Link takes', "openProjectEditor('takes')") : '')
-    + (state.takes.length > 1 ? projectButton('Compare', "openProjectEditor('compare')") : '') + '</div>'
+    + (!_coverDemoActive && state.takes.length > 1 ? projectButton('Compare', "openProjectEditor('compare')") : '') + '</div>'
     + (missing ? '<p>' + missing + ' unavailable. Restore deleted tracks from the recycle bin or unlink them.</p>' : '')
     + (!state.takes.length ? '<p>Save a generated take to your vault or import a recording, then link it here.</p>' : '')
     + state.takes.map(function(t,i) {
@@ -222,8 +227,9 @@ function projectTakesHTML(p, state) {
       var id = JSON.stringify(t.id);
       return '<div class="manage-row">' + buildCoverArt(t, 'xs', false)
         + '<span><strong>' + (i + 1) + ' · ' + esc(t.title || 'Untitled') + '</strong><small>'
-        + esc([fmtTime(t.duration || 0),t.fileName || t.source].filter(Boolean).join(' · ')) + '</small></span>'
-        + projectButton('Play', 'playTrack(' + id + ')')
+        + esc([fmtTime(t.duration || 0),t.fileName || t.source,t.importLink && t.importLink.projectId === p.id && t.importLink.revision && 'Draft ' + t.importLink.revision].filter(Boolean).join(' · ')) + '</small></span>'
+        + projectButton('Workspace', 'openSongWorkspace(' + id + ',"overview",' + JSON.stringify(p.id) + ')')
+        + (_coverDemoActive ? '' : projectButton('Play', 'playTrack(' + id + ')'))
         + (master ? '<span class="version-main">Master</span>' : p.published ? '' :
           projectButton('Set master', 'chooseProjectMaster(' + id + ',' + JSON.stringify(p.id) + ')')) + '</div>';
     }).join('');
@@ -238,21 +244,21 @@ function projectAudit(p, state) {
   });
 }
 
-function projectReleaseHTML(p, state) {
+function projectReleaseHTML(p, state, prefix, selected) {
   var master = state.master;
   var head = '<div class="project-bar"><h3>Release checklist · ' + state.done + '/' + PROJECT_CHECKS.length + '</h3>';
   if (!master) return head + (p.published ? projectButton('Reopen', 'toggleProjectPublication()') : '') + '</div><p>'
     + (p.master ? 'Master unavailable. Restore it or choose another recording.' : 'Choose a master to review your release.') + '</p>';
   var id = JSON.stringify(master.id);
   var checks = state.audit;
-  return head + (!p.published && !_coverDemoActive ? projectButton('Edit details', 'openEditTrack(' + id + ')')
+  return head + (master !== selected && !p.published && !_coverDemoActive ? projectButton('Edit details', 'openEditTrack(' + id + ')')
     + (checks.status !== 'blocked' ? projectButton('Cover artwork', 'openReleaseCover(' + id + ')') + projectButton('Release page', 'openReleasePage(' + id + ')') : '') : '')
     + '</div><details class="project-draft"' + (checks.status === 'blocked' ? ' open' : '') + '><summary>Vault release checks · ' + esc(checks.status) + '</summary>'
     + '<ul class="release-items">' + checks.items.map(function(row) {
       return '<li class="release-item is-' + attr(row.level) + '">' + esc(RELEASE_LEVEL_LABELS[row.level] + row.text) + '</li>';
     }).join('') + '</ul></details>'
     + PROJECT_CHECKS.map(function(pair) {
-      return '<label class="project-check"><input id="project-check-' + pair[0] + '" type="checkbox" onchange="toggleProjectCheck(this.value,this.checked)" value="' + pair[0] + '"'
+      return '<label class="project-check"><input id="' + (prefix || '') + 'project-check-' + pair[0] + '" type="checkbox" onchange="toggleProjectCheck(this.value,this.checked)" value="' + pair[0] + '"'
         + (p.checks[pair[0]] ? ' checked' : '') + (p.published ? ' disabled' : '') + '>' + esc(pair[1]) + '</label>';
     }).join('')
     + (p.published ? projectButton('Reopen project', 'toggleProjectPublication()') :
@@ -268,14 +274,12 @@ function renderProjects() {
   var p = activeProject() || list[0];
   _projectId = p ? p.id : '';
   if (!p) {
-    setFoldSummary('projects', 'None yet');
     root.innerHTML = '<div class="section-sub">Keep your idea, lyric revisions, recordings and release checklist together.</div>';
     return;
   }
   var state = projectState(p, tracks);
   if (state.master) state.audit = projectAudit(p, state);
   if (!p.published && state.ready && state.audit.status !== 'ready') state.stage = 'Review needed';
-  setFoldSummary('projects', (list.length > 1 ? list.length + ' projects · ' : '') + p.title + ' · ' + state.stage);
   root.innerHTML = '<div class="project-bar"><select class="form-input" aria-label="Choose project" onchange="selectProject(this.value)">'
     + list.map(function(item) { return '<option value="' + attr(item.id) + '"' + (item === p ? ' selected' : '') + '>' + esc(item.title) + '</option>'; }).join('')
     + '</select><strong class="project-stage">' + esc(state.stage) + '</strong>'
@@ -315,7 +319,9 @@ function submitProjectLink(edit, destination) {
   if (!changed) { showToast('Already in this project'); return; }
   var others = projectList().filter(function(item) { return item.id !== next.id; });
   if (!commitProjects([next].concat(others))) return;
+  if (!lab) reconcileImportMembership(p,next);
   selectProject(next.id);
+  if (window._activeView === 'workspace') _songWorkspace.projectId = next.id;
   closeModal('modal-project');
-  showToast('Added to ' + next.title + ' in Create');
+  showToast('Added to ' + next.title + ' in Create → Projects');
 }

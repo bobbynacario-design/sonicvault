@@ -37,13 +37,10 @@ function trackAndPlays(track) {
 }
 
 function renderInsights() {
-  // Share the duplicate scan with Tidy up. Matching pairs is quadratic.
-  var pairs = !_coverDemoActive ? findDuplicates(tracks) : [];
-  renderLibraryHealth(pairs);
   var el = document.getElementById('insights-view');
   if (!el) return;
   if (!tracks.length) {
-    el.innerHTML = '<div class="section-card"><div class="section-inner"><div class="empty-state"><strong>No insights yet.</strong>Import a few tracks and start listening — SonicVault will chart your genres, moods, most-played records, and library health here.<div class="modal-actions" style="justify-content:center;margin-top:1rem"><button class="sec-action primary" onclick="switchView(\'upload\')">Import first track</button></div></div></div></div>';
+    el.innerHTML = '<div class="section-card"><div class="section-inner"><div class="empty-state"><strong>No insights yet.</strong>Import a few tracks and start listening — SonicVault will chart your genres, moods, and most-played records here.<div class="modal-actions" style="justify-content:center;margin-top:1rem"><button class="sec-action primary" onclick="switchView(\'upload\')">Import first track</button></div></div></div></div>';
     return;
   }
 
@@ -79,14 +76,14 @@ function renderInsights() {
   var maxPlay = mostPlayed.length ? Number(mostPlayed[0].plays || 0) : 1;
   var mostHtml = mostPlayed.length ? mostPlayed.map(function(t, i) {
     var w = Math.max(4, Math.round((Number(t.plays || 0) / maxPlay) * 100));
-    return '<div class="rank-row" role="button" tabindex="0" aria-label="' + attr('Play ' + (t.title || 'track') + ', ' + (t.plays || 0) + ' plays, rank ' + (i + 1)) + '" onclick="playTrack(' + jsq(t.id) + ')"><div class="rank-num" aria-hidden="true">' + (i + 1) + '</div>' + buildCoverArt(t, 'xs', false) + '<div class="rank-copy"><div class="rank-title">' + esc(t.title) + '</div><div class="rank-bar"><div class="rank-fill" style="width:' + w + '%;background:' + getGenreColor(t.genre || 'Other') + '"></div></div></div><div class="rank-val">' + fmtCompactNumber(t.plays || 0) + '</div></div>';
+    return '<div class="rank-row" role="button" tabindex="0" aria-label="' + attr((_coverDemoActive ? 'Change cover for ' : 'Play ') + (t.title || 'track') + ', ' + (t.plays || 0) + ' plays, rank ' + (i + 1)) + '" onclick="' + (_coverDemoActive ? 'cycleTrackCover' : 'playTrack') + '(' + jsq(t.id) + ')"><div class="rank-num" aria-hidden="true">' + (i + 1) + '</div>' + buildCoverArt(t, 'xs', false) + '<div class="rank-copy"><div class="rank-title">' + esc(t.title) + '</div><div class="rank-bar"><div class="rank-fill" style="width:' + w + '%;background:' + getGenreColor(t.genre || 'Other') + '"></div></div></div><div class="rank-val">' + fmtCompactNumber(t.plays || 0) + '</div></div>';
   }).join('') : '<div class="insight-empty-row">No plays logged yet — start listening to build this rail.</div>';
 
   var gems = getLeastPlayedTracks(6);
   var gemsHtml = gems.map(function(t) {
     var plays = Number(t.plays || 0);
     var playsLabel = fmtCompactNumber(plays) + (plays === 1 ? ' play' : ' plays');
-    return '<div class="rank-row is-gem" role="button" tabindex="0" aria-label="' + attr('Play ' + (t.title || 'track') + ', ' + playsLabel) + '" onclick="playTrack(' + jsq(t.id) + ')">' + buildCoverArt(t, 'xs', false) + '<div class="rank-copy"><div class="rank-title">' + esc(t.title) + '</div><div class="rank-sub">' + esc(t.genre || 'Other') + ' / ' + esc(t.mood || 'Mood') + '</div></div><div class="rank-val">' + playsLabel + '</div></div>';
+    return '<div class="rank-row is-gem" role="button" tabindex="0" aria-label="' + attr((_coverDemoActive ? 'Change cover for ' : 'Play ') + (t.title || 'track') + ', ' + playsLabel) + '" onclick="' + (_coverDemoActive ? 'cycleTrackCover' : 'playTrack') + '(' + jsq(t.id) + ')">' + buildCoverArt(t, 'xs', false) + '<div class="rank-copy"><div class="rank-title">' + esc(t.title) + '</div><div class="rank-sub">' + esc(t.genre || 'Other') + ' / ' + esc(t.mood || 'Mood') + '</div></div><div class="rank-val">' + playsLabel + '</div></div>';
   }).join('');
 
   el.innerHTML = ''
@@ -95,10 +92,9 @@ function renderInsights() {
     +   '<div class="stat-grid">' + statsHtml + '</div>'
     + '</div></div>'
     + '<div id="week-recap"></div>'
+    + '<div id="month-recap"></div>'
     + '<div class="folds">'
-    + foldHTML('tidy', 'Tidy up', '<div id="tidy-card"></div>')
     + foldHTML('release', 'Ready for Spotify?', '<div id="release-card"></div>')
-    + foldHTML('shares', 'Your share links', '<div id="share-listens"></div>')
     + '<div class="insight-cols">'
     +   foldHTML('genres', 'Genres', '<div class="section-card"><div class="section-inner"><div class="section-title">Genres</div><div class="dist-list">' + buildDistributionBars(genres, getGenreColor, tracks.length, function(k) { return 'setGenreFilter(' + jsq(k) + ");switchView('library')"; }) + '</div></div></div>', topShares(genres, tracks.length))
     +   foldHTML('moods', 'Moods', '<div class="section-card"><div class="section-inner"><div class="section-title">Moods</div><div class="dist-list">' + buildDistributionBars(moods, getMoodColor, tracks.length, function(k) { return 'browseMood(' + jsq(k) + ')'; }) + '</div></div></div>', topShares(moods, tracks.length))
@@ -119,9 +115,11 @@ function renderInsights() {
     + '</div></div>', aiPct + '% AI-tagged · ' + lyricPct + '% with lyrics')
     + foldHTML('costs', 'AI usage & cost', '<div id="costs-card"></div>')
     + '</div>';
+  // The weekly recap still shows audience counts before Publishing is opened.
+  if (!_coverDemoActive && tracks.some(function(track) { return track.shared; })
+      && !_shareListens.data && !_shareListens.loading && !_shareListens.error) loadShareListens();
   renderWeekRecap();
-  renderTidy(pairs);
+  renderMonthRecap();
   renderRelease();
-  renderShareListens();
   renderCosts();
 }

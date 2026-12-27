@@ -1,26 +1,17 @@
-// Boot. Loads last: it calls into every feature, so each of them has to be
-// defined before this runs. Installs the refresh hook js/app.js calls after
-// each sync, restores the route, paints the first frame, and registers the
-// service worker.
-
+// The route renders the visible page once. Hidden pages render on entry.
 window.refreshAll = function() {
   tracks = window.tracks;
   playlists = window.playlists;
   appSettings = window.appSettings || {};
   syncAIConfigWithVault();
   _publicRoutePayload = window._publicShareData || _publicRoutePayload;
-  renderTracks();
-  renderPlaylists();
-  renderPendingPreview();
-  updateNowPlaying();
+  updateNowPlaying(true);
   updateAuthButton();
-  updateAIConfigStatus();
   scheduleAutoDescribe();
   scheduleOfflineTopUp();
   scheduleMeaningIndex();
   scheduleShareRefresh();
   renderSyncBanner();
-  renderBackupPanel();
   renderRouteAwareView(true);
   scheduleSongCovers(300);
   scheduleArtSweep(2000);
@@ -33,12 +24,7 @@ window.addEventListener('popstate', function() {
   renderRouteAwareView(true);
 });
 
-renderTracks();
-renderPlaylists();
-renderPendingPreview();
-updateNowPlaying();
-updateAIConfigStatus();
-renderBackupPanel();
+updateNowPlaying(true);
 renderRouteAwareView(true);
 observeChromeHeights();
 // A queue restored from localStorage means the last session ended with

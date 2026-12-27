@@ -6,10 +6,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SonicVault">
 <meta name="theme-color" content="#090b12">
-<link rel="icon" type="image/svg+xml" href="assets/icons/sonicvault-mark.svg?v=20261225e">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png?v=20261225e">
-<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=20261225e">
-<link rel="manifest" href="manifest.webmanifest?v=20261225e">
+<link rel="icon" type="image/svg+xml" href="assets/icons/sonicvault-mark.svg?v=20261226g">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png?v=20261226g">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=20261226g">
+<link rel="manifest" href="manifest.webmanifest?v=20261226g">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="A private editorial vault for AI-generated music. Curate tracks, build mixtapes, and stream from anywhere.">
 <meta property="og:type" content="website">
@@ -21,8 +21,8 @@
 <meta name="twitter:description" content="Curate tracks, build mixtapes, and stream your AI-generated music from anywhere.">
 <title>SonicVault - Private AI Music Vault</title>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@500;700;800&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<script type="module" src="js/app.js?v=20261225e"></script>
-<link rel="stylesheet" href="styles/app.css?v=20261225e">
+<script type="module" src="js/app.js?v=20261226g"></script>
+<link rel="stylesheet" href="styles/app.css?v=20261226g">
 </head>
 <body>
 <!-- Icon sprite. Every glyph in the app is <svg class="ic"><use href="#i-NAME"/></svg>,
@@ -47,6 +47,7 @@
     <symbol id="i-repeat-one" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10.5h1.2V14"/></symbol>
     <symbol id="i-chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></symbol>
     <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h3m5 0h10M3 12h10m5 0h3M3 18h5m5 0h8"/><circle cx="8.5" cy="6" r="2.4"/><circle cx="15.5" cy="12" r="2.4"/><circle cx="10.5" cy="18" r="2.4"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.2 12 3.5l8.5 6.7"/><path d="M5.5 9v10.5a1 1 0 0 0 1 1H10v-5.5h4v5.5h3.5a1 1 0 0 0 1-1V9"/></symbol>
     <symbol id="i-playlists" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h12"/><path d="M3 12h9"/><path d="M3 18h7"/><path d="M20 15V5l-3 1"/><circle cx="17.5" cy="16.5" r="2.5"/></symbol>
@@ -119,7 +120,7 @@
         <div class="login-status" id="login-status" role="status" aria-live="polite">Checking sign-in&hellip;</div>
         <div class="login-error" id="login-error" role="alert" hidden></div>
         <button type="button" class="btn-google" id="login-google-btn" hidden onclick="ownerSignIn()"><svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"/></svg><span>Continue with Google</span></button>
-        <button type="button" class="login-alt" id="login-demo-btn" onclick="enterVaultDemo()">Look around with demo tracks</button>
+        <button type="button" class="login-alt" id="login-demo-btn" onclick="enterVaultDemo()">Explore demo covers and notes</button>
         <button type="button" class="login-alt" id="login-install-btn" hidden onclick="installVaultApp()">Install as an app</button>
         <div class="login-card-footer">
           <span>Shared links open without signing in.</span>
@@ -129,7 +130,7 @@
     </div>
   </main>
 </div>
-<script src="js/first-paint.js?v=20261225e"></script>
+<script src="js/first-paint.js?v=20261226g"></script>
 <!-- Unsynced writes are a data-loss state, so they get a persistent bar with
      an action rather than the 10px status pill, which the next operation
      overwrites within a second. -->
@@ -163,6 +164,10 @@
       </div>
     </div>
     <div class="nav-right">
+      <div class="vault-tools">
+        <button type="button" class="theme-toggle" id="quick-search" onclick="openLibrarySearch()" aria-label="Search library" aria-keyshortcuts="/" title="Search library (/)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-search"/></svg><span>Search</span><kbd>/</kbd></button>
+        <button type="button" class="theme-toggle" id="quick-settings" onclick="switchView('settings')" aria-label="Settings" title="Settings"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg><span>Settings</span></button>
+      </div>
       <div class="nav-tools">
         <button class="theme-toggle" id="auth-toggle" onclick="toggleOwnerAuth()" title="Owner sign-in" aria-label="Owner sign-in"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-user"/></svg></button>
         <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Switch to light theme" aria-label="Switch to light theme"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg></button>
@@ -202,10 +207,11 @@
       <div class="section-inner">
         <div class="section-head">
           <div>
-            <div class="section-title">Library</div>
+            <div class="section-title" id="library-heading">Library</div>
           </div>
           <div class="section-action-row">
-            <button class="sec-action" onclick="switchView('upload')">Import new music</button>
+            <button type="button" class="sec-action" id="library-manage" onclick="openLibraryManage()">Manage</button>
+            <button type="button" class="sec-action" id="search-done" onclick="closeLibrarySearch()" hidden>Done</button>
           </div>
         </div>
 
@@ -213,7 +219,7 @@
           <div class="search-input-wrap">
             <div class="search-icon" aria-hidden="true"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></div>
             <label class="sr-only" for="search-input">Search the vault</label>
-            <input type="text" id="search-input" placeholder="Search titles, prompts, lyrics, moods, or tags..." oninput="onSearchInput()">
+            <input type="search" id="search-input" onkeydown="if(event.key==='Enter' &amp;&amp; !event.isComposing) this.blur()" enterkeyhint="search" autocomplete="off" placeholder="Search titles, prompts, lyrics, moods, or tags..." oninput="onSearchInput()">
             <button type="button" class="search-mode" id="search-mode-btn" aria-pressed="false" title="Search by what songs are about, not just their words" onclick="toggleMeaningSearch()" hidden>By meaning</button>
           </div>
           <div class="filter-row" id="sort-filter"></div>
@@ -229,8 +235,6 @@
           <button class="sec-action filter-toggle" id="filter-toggle"
                   aria-expanded="false" aria-controls="filter-stack"
                   onclick="toggleFilterPanel()">Filters</button>
-          <button class="sec-action" onclick="openBulkEditor()">Bulk edit</button>
-          <button class="sec-action" onclick="openBin()">Recycle bin</button>
           <div class="active-filter-chips" id="active-filter-chips"></div>
           <button class="sec-action versions-toggle" id="versions-toggle" aria-pressed="true" title="Show each song once, with its versions together" onclick="toggleGroupVersions()">Group versions</button>
           <div class="view-switch" role="group" aria-label="Library view">
@@ -246,12 +250,27 @@
           <div class="filter-group"><span class="filter-group-label">Tags</span><div class="filter-row" id="tag-filter"></div></div>
         </div>
 
-        <div class="browse-summary" id="browse-summary"></div>
+        <div class="browse-summary" id="browse-summary" aria-live="polite" aria-atomic="true"></div>
       </div>
     </div>
 
     <div class="track-grid" id="track-list"></div>
   </div>
+</div>
+
+<div class="page" id="page-manage">
+  <div class="section-head tool-heading">
+    <h1 class="section-title">Manage library</h1>
+    <button type="button" class="sec-action" onclick="closeLibraryManage()">Back to library</button>
+  </div>
+  <div class="section-action-row manage-tools">
+    <button class="sec-action" onclick="openBulkEditor()">Bulk edit</button>
+    <button class="sec-action" onclick="openBin()">Recycle bin</button>
+    <button class="sec-action" onclick="goToBackup()">Backup &amp; recovery</button>
+  </div>
+  <p class="section-sub" id="manage-demo" hidden>Try bulk editing and the recycle bin here. Sign in to check audio and tidy your library.</p>
+  <section class="section-card" id="library-health" aria-label="Library health" hidden></section>
+  <div class="folds" id="manage-tidy"></div>
 </div>
 
 <div class="page" id="page-playlists">
@@ -268,7 +287,7 @@
             <button type="button" class="sec-action" id="offline-storage-toggle" aria-controls="offline-storage" aria-expanded="false" onclick="toggleOfflineStorage()" hidden>Offline storage</button>
             <button class="sec-action" onclick="openBin()">Recycle bin</button>
             <button class="sec-action" onclick="openSmartEditor()">Smart playlist</button>
-            <button class="sec-action primary" onclick="openModal('modal-playlist')">New playlist</button>
+            <button class="sec-action primary" onclick="openModal('modal-playlist')">New playlist or album</button>
           </div>
         </div>
         <section id="offline-storage" aria-label="Offline storage" hidden></section>
@@ -282,6 +301,8 @@
           </div>
           <div class="pl-sentence-status" id="pl-sentence-status" aria-live="polite" hidden></div>
         </form>
+        <div id="collection-filters" class="section-switch" role="group" aria-label="Browse collections"></div>
+        <div id="favorite-songs" hidden></div>
         <div class="pl-grid" id="playlist-grid"></div>
       </div>
     </div>
@@ -300,7 +321,18 @@
 </div>
 
 <div class="page" id="page-create">
-  <div class="page-stack">
+  <div class="section-switch" role="group" aria-label="Create">
+    <button type="button" data-section="create" aria-pressed="true" onclick="switchView('create')">Song lab</button>
+    <button type="button" data-section="projects" aria-pressed="false" onclick="switchView('projects')">Projects</button>
+  </div>
+  <section class="section-card" id="section-projects" hidden>
+    <div class="section-head">
+      <h1 class="section-title">Song projects</h1>
+      <button type="button" class="sec-action primary" onclick="openProjectEditor('new')"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg> New project</button>
+    </div>
+    <div id="project-workspace"></div>
+  </section>
+  <div class="page-stack" id="section-create">
     <!-- Song lab (js/features/song-lab.js): Claude writes the next song from
          what the songwriter tells it, in the voice of their newest songs,
          for pasting into Suno. -->
@@ -385,19 +417,6 @@
         <div class="lab-drafts" id="lab-drafts"></div>
       </div>
     </div>
-
-    <section class="fold" id="fold-projects">
-      <button type="button" class="fold-head" aria-expanded="false" aria-controls="fold-body-projects" onclick="toggleFold('projects')"><span class="fold-copy"><span class="fold-title">Song projects</span><span class="fold-sum"></span></span><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-chevron-down"/></svg></button>
-      <div class="fold-body section-card" id="fold-body-projects">
-        <div class="section-inner">
-          <div class="section-head">
-            <div class="section-title">Song projects</div>
-            <button type="button" class="sec-action" onclick="openProjectEditor('new')">New project</button>
-          </div>
-          <div id="project-workspace"></div>
-        </div>
-      </div>
-    </section>
 
     <!-- Hidden until it is switched on beside the AI worker's settings
          (lyriaOn, js/features/create.js): it needs billing on the Gemini key. -->
@@ -578,8 +597,22 @@
       </div>
     </div>
 
-    <!-- Device-local settings, so they live outside the batch studio, which
-         stays hidden until files are queued. -->
+  </div>
+</div>
+
+<div class="page" id="page-settings">
+  <div class="section-head tool-heading">
+    <h1 class="section-title">Settings</h1>
+    <div class="section-action-row">
+      <button type="button" class="theme-toggle" id="settings-theme" onclick="toggleTheme()" aria-label="Switch to light theme" title="Switch to light theme"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg></button>
+      <button type="button" class="theme-toggle" onclick="openModal('modal-shortcuts')" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-keyboard"/></svg></button>
+    </div>
+  </div>
+  <div class="section-switch" role="group" aria-label="Settings">
+    <button type="button" data-section="settings" aria-pressed="true" onclick="switchView('settings')">AI services</button>
+    <button type="button" data-section="backup" aria-pressed="false" onclick="switchView('backup')">Backup &amp; recovery</button>
+  </div>
+  <div id="section-settings">
     <div class="section-card" id="ai-worker-card">
       <div class="section-inner">
         <div class="section-head">
@@ -616,11 +649,13 @@
       </div>
     </div>
 
+  </div>
+  <div id="section-backup" hidden>
     <div class="section-card" id="vault-backup-panel">
       <div class="section-inner">
         <div class="section-head">
           <div>
-            <div class="section-title">Backup</div>
+            <div class="section-title">Backup &amp; recovery</div>
             <div class="section-sub" id="backup-summary">Nothing in the vault to export yet.</div>
           </div>
           <div class="section-action-row">
@@ -636,11 +671,22 @@
              stop while leaving .click() working. -->
         <input type="file" id="backup-file" accept="application/json,.json,application/zip,.zip" class="sr-only" tabindex="-1"
                aria-label="Choose a SonicVault backup file to restore"
-               onchange="restoreVault(this.files); this.value='';">
+               onchange="previewVaultFile(this.files[0]); this.value='';">
 
         <div id="vault-zip-status" class="section-sub" role="status"></div>
         <div class="upload-ai-status">The audio ZIP includes original recordings, instrumentals, recycled songs, audio-index.json and vault.json. Keep it private. The ZIP must be under 4 GB. JSON alone keeps online audio links. Both formats exclude the AI access token.</div>
-        <div class="upload-ai-status">Preview a ZIP or JSON file and compare changes before you confirm. Restore replaces vault data across your signed-in devices. It keeps the original audio links. You can play or manually import the extracted recordings if those links stop working.</div>
+        <div class="upload-ai-status">Preview a ZIP or JSON file before replacing vault data across your signed-in devices. With an audio ZIP, you can check Cloudinary links and re-upload missing recordings before restoring. JSON keeps the original links.</div>
+
+        <div id="cloud-storage" hidden>
+          <div class="section-kicker" style="margin-top:1.15rem;margin-bottom:.5rem">Cloud audio</div>
+          <div class="section-sub" id="cloud-storage-summary"></div>
+          <details class="upload-ai-status">
+            <summary>Review unused Cloudinary files</summary>
+            <p>Deleting a song from the vault leaves its hosted audio in place. The review checks live songs, the recycle bin, saved takes, public links and the migration backup. It skips uploads less than seven days old.</p>
+            <p>Sync every device, pause imports and keep a copy of the audio you want to save. Offline edits and exported playlists are invisible to this check.</p>
+            <p>In the SonicVault folder on the watcher computer, run <code>npm run storage:review</code>. This only lists files. Inspect each candidate in Cloudinary before using its individual cleanup command. Each command expires after 24 hours and permanently deletes one file.</p>
+          </details>
+        </div>
 
         <div class="section-kicker" style="margin-top:1.15rem;margin-bottom:.5rem">Playlists as M3U</div>
         <div class="filter-row" id="backup-m3u-row"></div>
@@ -650,11 +696,15 @@
 </div>
 
 <div class="page" id="page-insights">
-  <section class="section-card" id="library-health" aria-label="Library health" hidden></section>
+  <div class="section-switch" role="group" aria-label="Insights">
+    <button type="button" data-section="insights" aria-pressed="true" onclick="switchView('insights')">Overview</button>
+    <button type="button" data-section="publishing" aria-pressed="false" onclick="switchView('publishing')">Publishing</button>
+  </div>
+  <div id="section-publishing" hidden>
   <section class="section-card" id="publishing">
     <div class="section-inner">
       <div class="section-head">
-        <div><div class="section-title">Publishing</div><div class="section-sub">Artist pages, public links and audience activity</div></div>
+        <div><div class="section-title">Publishing</div><div class="section-sub" id="publishing-note">Artist pages, public links and audience activity</div></div>
         <button class="sec-action primary" id="publishing-toggle" aria-expanded="false" aria-controls="publishing-panel" onclick="togglePublishing()">Manage publishing</button>
       </div>
       <div id="publishing-panel" hidden>
@@ -664,9 +714,12 @@
       </div>
     </div>
   </section>
-  <div class="page-stack" id="insights-view"></div>
+    <div class="folds" id="publishing-stats"></div>
+  </div>
+  <div id="section-insights"><div class="page-stack" id="insights-view"></div></div>
 </div>
 
+<div class="page" id="page-workspace"><div id="song-workspace"></div></div>
 <div class="page" id="page-release"><div class="release-page" id="release-page"></div></div>
 </div><!-- /app-main -->
 </div><!-- /app-shell -->
@@ -711,16 +764,22 @@
 <div class="modal-overlay" id="modal-smart" role="dialog" aria-modal="true" aria-labelledby="smart-title">
   <div class="modal manage-modal">
     <div class="modal-title" id="smart-title">Smart playlist</div>
-    <p>Songs that match every rule appear automatically, newest first. Make a fixed copy to share the current songs.</p>
+    <p>Matching songs update automatically. Make a fixed copy to share the current songs.</p>
     <form id="smart-form" oninput="previewSmart()" onsubmit="saveSmartPlaylist();return false">
         <label class="form-label">Playlist name<input class="form-input" name="title" id="smart-name" required maxlength="80"></label>
       <div class="manage-fields">
+        <label class="form-label">Match<select class="form-input" name="match" data-rule><option value="">All conditions</option><option value="any">Any condition</option></select></label>
+        <label class="form-label">Order<select class="form-input" name="order" data-rule><option value="">Newest first</option><option value="stars">Highest rated</option><option value="plays">Most played</option><option value="title">Song title</option></select></label>
         <label class="form-label">Genre<input class="form-input" name="genre" data-rule maxlength="60" list="choices-genre"></label>
         <label class="form-label">Mood<input class="form-input" name="mood" data-rule maxlength="60" list="choices-mood"></label>
         <label class="form-label">Source<input class="form-input" name="source" data-rule maxlength="60" list="choices-source"></label>
         <label class="form-label">Energy<input class="form-input" name="energy" data-rule maxlength="60" list="choices-aiEnergy"></label>
         <label class="form-label">Tag<input class="form-input" name="tag" data-rule maxlength="60"></label>
         <label class="form-label">Title, prompt, lyrics or filename<input class="form-input" name="query" data-rule maxlength="60"></label>
+        <label class="form-label">Favorite<select class="form-input" name="favorite" data-rule><option value="">Either</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+        <label class="form-label">Minimum stars<select class="form-input" name="minRating" data-rule><option value="">Any rating</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        <label class="form-label">Album or collection<select class="form-input" id="smart-collection" name="collection" data-rule></select></label>
+        <label class="form-label">Minimum plays<input class="form-input" name="minPlays" data-rule type="number" min="0"></label>
         <label class="form-label">Maximum plays<input class="form-input" name="maxPlays" data-rule type="number" min="0"></label>
         <label class="form-label">Added in the last (days)<input class="form-input" name="days" data-rule type="number" min="1"></label>
       </div>
@@ -735,6 +794,7 @@
     <div class="modal-title" id="restore-title">Restore preview</div>
     <div id="restore-file"></div>
     <div id="restore-status" role="status"></div>
+    <button type="button" class="sec-action" id="restore-repair" onclick="repairRestoreAudio()" hidden>Check and repair audio</button>
     <div id="restore-report"></div>
     <div class="modal-actions">
       <button type="button" class="sec-action" onclick="cancelRestorePreview()">Cancel</button>
@@ -768,10 +828,11 @@
 
 <div class="modal-overlay" id="modal-playlist" role="dialog" aria-modal="true" aria-labelledby="modal-playlist-title">
   <div class="modal">
-    <div class="modal-title" id="modal-playlist-title">New playlist</div>
+    <div class="modal-title" id="modal-playlist-title">New playlist, album or collection</div>
+    <label class="form-label">Type<select id="pl-format" class="form-input"><option value="playlist">Playlist</option><option value="album">Album</option><option value="collection">Collection</option></select></label>
     <div class="form-grid">
       <div class="form-group">
-        <label class="form-label">Playlist name</label>
+        <label for="pl-name" class="form-label">Name</label>
         <input class="form-input" type="text" id="pl-name" placeholder="Late Night Drives">
       </div>
       <div class="form-group">
@@ -796,7 +857,7 @@
     </div>
     <div class="modal-actions">
       <button class="sec-action" onclick="closeModal('modal-playlist')">Cancel</button>
-      <button class="sec-action primary" onclick="addPlaylist()">Create playlist</button>
+      <button class="sec-action primary" onclick="addPlaylist()">Create</button>
     </div>
   </div>
 </div>
@@ -1061,6 +1122,7 @@
           <div class="player-topbar-title">Now Playing</div>
         </div>
         <div class="section-action-row">
+          <button type="button" class="sec-action" id="xp-focus" aria-pressed="false" onclick="toggleListeningFocus()">Focus</button>
           <button class="player-close" aria-label="Close player" title="Close player" onclick="closeModal('modal-now-playing')"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-chevron-down"/></svg></button>
         </div>
       </div>
@@ -1078,6 +1140,7 @@
                 <div class="player-title" id="xp-title">Choose a track</div>
                 <div class="player-meta" id="xp-meta">Genre / mood / source will appear here.</div>
                 <div class="player-versions" id="xp-versions" hidden></div>
+                <div id="xp-rating"></div>
               </div>
             </div>
 
@@ -1111,7 +1174,7 @@
             </div>
             <div class="player-extras-row">
               <button class="player-btn player-pill" id="xp-sleep-btn" aria-pressed="false" aria-label="Sleep timer: off" title="Sleep timer: off" onclick="cycleSleepTimer()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-moon"/></svg><span class="player-pill-text">Sleep</span></button>
-              <button class="player-btn player-pill" id="xp-smooth-btn" aria-pressed="false" title="Fade between songs: off" onclick="toggleSmoothTransitions()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-fade"/></svg><span class="player-pill-text">Fade between songs</span></button>
+              <label class="transition-picker">Transitions<select id="xp-transition" onchange="setTransitionMode(this.value)"><option value="off">Off</option><option value="gapless">Gapless</option><option value="2">2s crossfade</option><option value="4">4s crossfade</option><option value="8">8s crossfade</option></select></label>
               <button class="player-btn player-pill" id="xp-level-btn" aria-pressed="false" title="Even volume" onclick="toggleEvenVolume()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-volume"/></svg><span class="player-pill-text">Even volume</span></button>
             </div>
 
@@ -1238,104 +1301,123 @@
      global scope, which is what lets the inline onclick handlers above reach
      feature functions. On deploy, bump the ?v= token on every local asset
      together; sw.js serves them cache-first. -->
-<script src="js/data/util.js?v=20261225e"></script>
-<script src="js/data/tracks.js?v=20261225e"></script>
-<script src="js/data/covers.js?v=20261225e"></script>
-<script src="js/data/artwork.js?v=20261225e"></script>
-<script src="js/data/lyric-sync.js?v=20261225e"></script>
-<script src="js/data/metadata.js?v=20261225e"></script>
-<script src="js/data/waveform.js?v=20261225e"></script>
-<script src="js/data/publishing.js?v=20261225e"></script>
-<script src="js/data/routes.js?v=20261225e"></script>
-<script src="js/data/backup-format.js?v=20261225e"></script>
-<script src="js/data/create.js?v=20261225e"></script>
-<script src="js/data/ai-config.js?v=20261225e"></script>
-<script src="js/data/versions.js?v=20261225e"></script>
-<script src="js/data/meaning.js?v=20261225e"></script>
-<script src="js/data/story.js?v=20261225e"></script>
-<script src="js/data/radio.js?v=20261225e"></script>
-<script src="js/data/lrc.js?v=20261225e"></script>
-<script src="js/data/translations.js?v=20261225e"></script>
-<script src="js/data/moments.js?v=20261225e"></script>
-<script src="js/data/imports.js?v=20261225e"></script>
-<script src="js/data/maintenance.js?v=20261225e"></script>
-<script src="js/data/playlist-zip.js?v=20261225e"></script>
-<script src="js/data/stems.js?v=20261225e"></script>
-<script src="js/data/takes.js?v=20261225e"></script>
-<script src="js/data/continuity.js?v=20261225e"></script>
-<script src="js/data/discovery.js?v=20261225e"></script>
-<script src="js/data/listening.js?v=20261225e"></script>
-<script src="js/data/tidy.js?v=20261225e"></script>
-<script src="js/data/costs.js?v=20261225e"></script>
-<script src="js/data/projects.js?v=20261225e"></script>
-<script src="js/data/song-lab.js?v=20261225e"></script>
-<script src="js/data/ask.js?v=20261225e"></script>
-<script src="js/data/release.js?v=20261225e"></script>
-<script src="js/data/release-plan.js?v=20261225e"></script>
-<script src="js/data/release-cover.js?v=20261225e"></script>
-<script src="js/features/store.js?v=20261225e"></script>
-<script src="js/features/vault.js?v=20261225e"></script>
-<script src="js/features/sync.js?v=20261225e"></script>
-<script src="js/features/sync-status.js?v=20261225e"></script>
-<script src="js/features/shell.js?v=20261225e"></script>
-<script src="js/features/modals.js?v=20261225e"></script>
-<script src="js/features/routes.js?v=20261225e"></script>
-<script src="js/features/covers.js?v=20261225e"></script>
-<script src="js/features/artwork.js?v=20261225e"></script>
-<script src="js/features/lyric-sync.js?v=20261225e"></script>
-<script src="js/features/waveform.js?v=20261225e"></script>
-<script src="js/features/media-session.js?v=20261225e"></script>
-<script src="js/features/player.js?v=20261225e"></script>
-<script src="js/features/playback-extras.js?v=20261225e"></script>
-<script src="js/features/expanded-player.js?v=20261225e"></script>
-<script src="js/features/manage.js?v=20261225e"></script>
-<script src="js/features/recycle.js?v=20261225e"></script>
-<script src="js/features/playlist-download.js?v=20261225e"></script>
-<script src="js/features/library.js?v=20261225e"></script>
-<script src="js/features/versions.js?v=20261225e"></script>
-<script src="js/features/meaning.js?v=20261225e"></script>
-<script src="js/features/story.js?v=20261225e"></script>
-<script src="js/features/karaoke.js?v=20261225e"></script>
-<script src="js/features/singer.js?v=20261225e"></script>
-<script src="js/features/sing.js?v=20261225e"></script>
-<script src="js/features/translate.js?v=20261225e"></script>
-<script src="js/features/radio.js?v=20261225e"></script>
-<script src="js/features/song-story.js?v=20261225e"></script>
-<script src="js/features/compare.js?v=20261225e"></script>
-<script src="js/features/listens.js?v=20261225e"></script>
-<script src="js/features/follow.js?v=20261225e"></script>
-<script src="js/features/continuity.js?v=20261225e"></script>
-<script src="js/features/queue.js?v=20261225e"></script>
-<script src="js/features/discovery.js?v=20261225e"></script>
-<script src="js/features/home.js?v=20261225e"></script>
-<script src="js/features/folds.js?v=20261225e"></script>
-<script src="js/features/insights.js?v=20261225e"></script>
-<script src="js/features/listening.js?v=20261225e"></script>
-<script src="js/features/tidy.js?v=20261225e"></script>
-<script src="js/features/release.js?v=20261225e"></script>
-<script src="js/features/release-page.js?v=20261225e"></script>
-<script src="js/features/release-cover.js?v=20261225e"></script>
-<script src="js/features/song-covers.js?v=20261225e"></script>
-<script src="js/features/costs.js?v=20261225e"></script>
-<script src="js/features/playlists.js?v=20261225e"></script>
-<script src="js/features/offline.js?v=20261225e"></script>
-<script src="js/features/offline-storage.js?v=20261225e"></script>
-<script src="js/features/publishing.js?v=20261225e"></script>
-<script src="js/features/share.js?v=20261225e"></script>
-<script src="js/features/edit-track.js?v=20261225e"></script>
-<script src="js/features/ai-metadata.js?v=20261225e"></script>
-<script src="js/features/describe.js?v=20261225e"></script>
-<script src="js/features/imports.js?v=20261225e"></script>
-<script src="js/features/upload.js?v=20261225e"></script>
-<script src="js/features/create.js?v=20261225e"></script>
-<script src="js/features/projects.js?v=20261225e"></script>
-<script src="js/features/song-lab.js?v=20261225e"></script>
-<script src="js/features/ask.js?v=20261225e"></script>
-<script src="js/features/maintenance.js?v=20261225e"></script>
-<script src="js/features/backup.js?v=20261225e"></script>
-<script src="js/features/restore-preview.js?v=20261225e"></script>
-<script src="js/features/sign-in.js?v=20261225e"></script>
-<script src="js/features/keyboard.js?v=20261225e"></script>
-<script src="js/boot.js?v=20261225e"></script>
+<script src="js/data/util.js?v=20261226g"></script>
+<script src="js/data/tracks.js?v=20261226g"></script>
+<script src="js/data/covers.js?v=20261226g"></script>
+<script src="js/data/artwork.js?v=20261226g"></script>
+<script src="js/data/lyric-sync.js?v=20261226g"></script>
+<script src="js/data/metadata.js?v=20261226g"></script>
+<script src="js/data/waveform.js?v=20261226g"></script>
+<script src="js/data/publishing.js?v=20261226g"></script>
+<script src="js/data/routes.js?v=20261226g"></script>
+<script src="js/data/backup-format.js?v=20261226g"></script>
+<script src="js/data/create.js?v=20261226g"></script>
+<script src="js/data/ai-config.js?v=20261226g"></script>
+<script src="js/data/versions.js?v=20261226g"></script>
+<script src="js/data/meaning.js?v=20261226g"></script>
+<script src="js/data/story.js?v=20261226g"></script>
+<script src="js/data/radio.js?v=20261226g"></script>
+<script src="js/data/lrc.js?v=20261226g"></script>
+<script src="js/data/translations.js?v=20261226g"></script>
+<script src="js/data/moments.js?v=20261226g"></script>
+<script src="js/data/imports.js?v=20261226g"></script>
+<script src="js/data/maintenance.js?v=20261226g"></script>
+<script src="js/data/playlist-zip.js?v=20261226g"></script>
+<script src="js/data/continuity.js?v=20261226g"></script>
+<script src="js/data/discovery.js?v=20261226g"></script>
+<script src="js/data/recap.js?v=20261226g"></script>
+<script src="js/data/listening.js?v=20261226g"></script>
+<script src="js/data/tidy.js?v=20261226g"></script>
+<script src="js/data/costs.js?v=20261226g"></script>
+<script src="js/data/import-links.js?v=20261226g"></script>
+<script src="js/data/projects.js?v=20261226g"></script>
+<script src="js/data/song-lab.js?v=20261226g"></script>
+<script src="js/data/ask.js?v=20261226g"></script>
+<script src="js/data/release.js?v=20261226g"></script>
+<script src="js/data/release-plan.js?v=20261226g"></script>
+<script src="js/data/workspace.js?v=20261226g"></script>
+<script src="js/data/release-cover.js?v=20261226g"></script>
+<template data-tool="karaoke">
+  <script src="js/data/stems.js?v=20261226g"></script>
+  <script src="js/data/takes.js?v=20261226g"></script>
+</template>
+<script src="js/features/tools.js?v=20261226g"></script>
+<script src="js/features/store.js?v=20261226g"></script>
+<script src="js/features/vault.js?v=20261226g"></script>
+<script src="js/features/sync.js?v=20261226g"></script>
+<script src="js/features/sync-status.js?v=20261226g"></script>
+<script src="js/features/shell.js?v=20261226g"></script>
+<script src="js/features/modals.js?v=20261226g"></script>
+<script src="js/features/routes.js?v=20261226g"></script>
+<script src="js/features/covers.js?v=20261226g"></script>
+<script src="js/features/artwork.js?v=20261226g"></script>
+<script src="js/features/lyric-sync.js?v=20261226g"></script>
+<script src="js/features/waveform.js?v=20261226g"></script>
+<script src="js/features/media-session.js?v=20261226g"></script>
+<script src="js/features/player.js?v=20261226g"></script>
+<script src="js/features/playback-extras.js?v=20261226g"></script>
+<script src="js/features/expanded-player.js?v=20261226g"></script>
+<script src="js/features/manage.js?v=20261226g"></script>
+<script src="js/features/recycle.js?v=20261226g"></script>
+<script src="js/features/playlist-download.js?v=20261226g"></script>
+<script src="js/features/library.js?v=20261226g"></script>
+<script src="js/features/versions.js?v=20261226g"></script>
+<script src="js/features/meaning.js?v=20261226g"></script>
+<script src="js/features/translate.js?v=20261226g"></script>
+<script src="js/features/radio.js?v=20261226g"></script>
+<script src="js/features/song-story.js?v=20261226g"></script>
+<script src="js/features/listens.js?v=20261226g"></script>
+<script src="js/features/follow.js?v=20261226g"></script>
+<script src="js/features/continuity.js?v=20261226g"></script>
+<script src="js/features/queue.js?v=20261226g"></script>
+<script src="js/features/discovery.js?v=20261226g"></script>
+<script src="js/features/home.js?v=20261226g"></script>
+<script src="js/features/folds.js?v=20261226g"></script>
+<script src="js/features/insights.js?v=20261226g"></script>
+<script src="js/features/listening.js?v=20261226g"></script>
+<script src="js/features/tidy.js?v=20261226g"></script>
+<script src="js/features/release.js?v=20261226g"></script>
+<script src="js/features/release-page.js?v=20261226g"></script>
+<script src="js/features/song-covers.js?v=20261226g"></script>
+<script src="js/features/costs.js?v=20261226g"></script>
+<script src="js/features/playlists.js?v=20261226g"></script>
+<script src="js/features/offline.js?v=20261226g"></script>
+<script src="js/features/offline-storage.js?v=20261226g"></script>
+<script src="js/features/publishing.js?v=20261226g"></script>
+<script src="js/features/share.js?v=20261226g"></script>
+<script src="js/features/edit-track.js?v=20261226g"></script>
+<script src="js/features/ai-metadata.js?v=20261226g"></script>
+<script src="js/features/describe.js?v=20261226g"></script>
+<script src="js/features/imports.js?v=20261226g"></script>
+<script src="js/features/upload.js?v=20261226g"></script>
+<script src="js/features/create.js?v=20261226g"></script>
+<script src="js/features/import-links.js?v=20261226g"></script>
+<script src="js/features/projects.js?v=20261226g"></script>
+<script src="js/features/song-lab.js?v=20261226g"></script>
+<script src="js/features/ask.js?v=20261226g"></script>
+<script src="js/features/maintenance.js?v=20261226g"></script>
+<script src="js/features/backup.js?v=20261226g"></script>
+<script src="js/features/sign-in.js?v=20261226g"></script>
+<script src="js/features/keyboard.js?v=20261226g"></script>
+<script src="js/features/workspace.js?v=20261226g"></script>
+<script src="js/features/listener.js?v=20261226g"></script>
+<template data-tool="story">
+  <script src="js/features/story.js?v=20261226g"></script>
+</template>
+<template data-tool="karaoke">
+  <script src="js/features/karaoke.js?v=20261226g"></script>
+  <script src="js/features/singer.js?v=20261226g"></script>
+  <script src="js/features/sing.js?v=20261226g"></script>
+</template>
+<template data-tool="comparison">
+  <script src="js/features/compare.js?v=20261226g"></script>
+</template>
+<template data-tool="artwork">
+  <script src="js/features/release-cover.js?v=20261226g"></script>
+</template>
+<template data-tool="restore">
+  <script src="js/features/restore-preview.js?v=20261226g"></script>
+</template>
+<script src="js/boot.js?v=20261226g"></script>
 </body>
 </html>

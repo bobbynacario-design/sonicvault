@@ -19,8 +19,9 @@ function resetMaintenance() {
   _healthCategory = '';
   _healthShares = null;
   _vaultZipMessage = '';
-  if (_activeView === 'insights' || !maintenanceOwner()) renderLibraryHealth();
+  if (_activeView === 'manage' || !maintenanceOwner()) renderLibraryHealth();
   renderVaultZip();
+  renderCloudStorage();
 }
 
 function rememberBackup(kind) {
@@ -63,10 +64,23 @@ function renderMaintenanceStatus() {
     + '<button class="sec-action" onclick="goToBackup()">Backup options</button></div>';
 }
 
+function renderCloudStorage() {
+  var root = document.getElementById('cloud-storage');
+  if (!root) return;
+  var summary = document.getElementById('cloud-storage-summary');
+  root.hidden = _activeView !== 'backup' || !maintenanceOwner() || !syncOwnerReady();
+  if (root.hidden) { summary.textContent = ''; return; }
+  function describe(usage) {
+    return usage.files + (usage.files === 1 ? ' link' : ' links') + ' · ' + formatFileSize(usage.bytes)
+      + (usage.unknown ? ' + ' + usage.unknown + ' unknown sizes' : '');
+  }
+  summary.textContent = 'Active songs · ' + describe(cloudAudioUsage(tracks))
+    + ' · Recycle bin only · ' + describe(cloudAudioUsage(deletedTracks, tracks))
+    + '. Estimates include instrumentals and saved takes. Account usage may differ.';
+}
+
 function goToBackup() {
-  switchView('upload',true);
-  renderBackupPanel();
-  document.getElementById('vault-backup-panel').scrollIntoView({ block:'center' });
+  switchView('backup');
 }
 
 async function checkHealthShares() {
@@ -85,6 +99,15 @@ async function checkHealthShares() {
 function selectHealthCategory(key) {
   _healthCategory = _healthCategory === key ? '' : key;
   renderLibraryHealth();
+}
+
+function renderLibraryManage() {
+  // Health and Tidy share the only duplicate scan on this page.
+  var pairs = maintenanceOwner() ? findDuplicates(tracks) : [];
+  document.getElementById('manage-demo').hidden = !_coverDemoActive;
+  renderLibraryHealth(pairs);
+  document.getElementById('manage-tidy').innerHTML = foldHTML('tidy', 'Tidy up', '<div id="tidy-card"></div>');
+  renderTidy(pairs);
 }
 
 function renderLibraryHealth(pairs) {
@@ -117,7 +140,8 @@ function renderLibraryHealth(pairs) {
           + '<button class="sec-action" data-id="' + attr(t.id) + '" onclick="' + (cover ? 'openReleaseCover' : 'openEditTrack') + '(this.dataset.id)">' + (cover ? 'Create cover' : 'Edit song') + '</button></div>';
       }).join('') : '<p class="section-sub">No matching issues.</p>') + '</div>' : '')
     + '<div class="maintenance-line"><span>Cloudinary audio · ' + formatFileSize(storage.bytes) + ' recorded across ' + storage.files + ' unique links'
-    + (storage.unknown ? ' · ' + storage.unknown + ' sizes unknown' : '') + '<br><small>Estimate includes the recycle bin. Transformed files and account quotas are excluded.</small></span></div>'
+    + (storage.unknown ? ' · ' + storage.unknown + ' sizes unknown' : '') + '<br><small>Estimate includes the recycle bin. Transformed files and account quotas are excluded.</small></span>'
+    + '<button class="sec-action" onclick="goToBackup()">Review storage</button></div>'
     + '<div id="maintenance-status"></div></div>', found.join(' · ') || 'Nothing to fix');
   renderAudioCheckProgress(report.unchecked);
   renderMaintenanceStatus();

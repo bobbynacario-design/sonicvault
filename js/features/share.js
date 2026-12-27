@@ -257,8 +257,8 @@ function updatePublicLyricHighlight(force) {
   if (idx >= 0) box.scrollTop = lines[idx].offsetTop - box.clientHeight / 2 + lines[idx].offsetHeight / 2;
 }
 
-_audio.addEventListener('timeupdate', function() { updatePublicLyricHighlight(false); });
-_audio.addEventListener('seeked', function() { updatePublicLyricHighlight(true); });
+onPlayerEvent('timeupdate', function() { updatePublicLyricHighlight(false); });
+onPlayerEvent('seeked', function() { updatePublicLyricHighlight(true); });
 
 function publicLyricsSection(track, lyrics) {
   if (!publicSyncedLyrics(track)) {

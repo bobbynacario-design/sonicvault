@@ -1,7 +1,7 @@
 // Describing the vault with Claude: one button for every song without an AI
 // description (old fallback-tagged songs, imports), and new watcher imports
 // described as they arrive. Runs in this tab, one song at a time, through
-// the AI worker. The panel lives in the AI worker card on the Import page.
+// the AI worker. The panel lives in Settings under AI services.
 
 var DESCRIBE_GAP_MS = 600;
 var AUTO_DESCRIBE_DELAY_MS = 15000;

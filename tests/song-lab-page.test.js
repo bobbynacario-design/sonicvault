@@ -15,7 +15,7 @@ const draft = (name) => ({ id: "d-" + name, title: name, style: "Folk", lyrics: 
 const saved = [];
 Object.assign(globalThis, {
   window: globalThis, document: { getElementById: (id) => nodes[id] || null }, _aiConfig: { endpoint: "https://worker.test", token: "" },
-  tracks: [], appSettings: {}, _coverDemoActive: false, _audio: { addEventListener() {} }, Audio: class { addEventListener() {} pause() {} },
+  tracks: [], appSettings: {}, _coverDemoActive: false, onPlayerEvent(){}, _audio: { addEventListener() {} }, Audio: class { addEventListener() {} pause() {} },
   addEventListener() {}, icon: () => "", showToast() {}, save: (key, value) => saved.push([key, JSON.parse(JSON.stringify(value))]),
   projectButton: (label) => "<button>" + label + "</button>", renderProjects() {}, setFoldSummary() {}, buildCoverArt: () => ""
 });

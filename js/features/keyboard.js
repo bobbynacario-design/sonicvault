@@ -64,6 +64,17 @@ document.addEventListener('keydown', function(e) {
     }
     var overlay = getOpenOverlay();
     if (overlay) { closeModal(overlay.id); e.preventDefault(); return; }
+    if (_activeView === 'workspace' && _routeState.mode === 'app' && !typing) {
+      e.preventDefault();
+      closeSongWorkspace();
+      return;
+    }
+    if (_activeView === 'search' && _routeState.mode === 'app') {
+      e.preventDefault();
+      if (getSearchQuery()) clearSearch();
+      else closeLibrarySearch();
+      return;
+    }
     if (_expandedTrackId) { toggleExpand(_expandedTrackId); e.preventDefault(); }
     if (typing && target.blur) target.blur();
     return;
@@ -117,9 +128,7 @@ document.addEventListener('keydown', function(e) {
     case 'M':
       toggleMute(); e.preventDefault(); break;
     case '/':
-      switchView('library');
-      var search = document.getElementById('search-input');
-      if (search) search.focus();
+      openLibrarySearch();
       e.preventDefault(); break;
     case '1':
       switchView('library'); e.preventDefault(); break;

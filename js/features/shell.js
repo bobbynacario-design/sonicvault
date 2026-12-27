@@ -90,12 +90,13 @@ setInterval(tickClock, 1000);
 
 // The button shows the theme it switches to.
 function paintThemeToggle() {
-  var btn = document.getElementById('theme-toggle');
   var isLight = document.body.classList.contains('light');
   var label = isLight ? 'Switch to dark theme' : 'Switch to light theme';
-  btn.innerHTML = icon(isLight ? 'moon' : 'sun');
-  btn.title = label;
-  btn.setAttribute('aria-label', label);
+  document.querySelectorAll('#theme-toggle, #settings-theme').forEach(function(btn) {
+    btn.innerHTML = icon(isLight ? 'moon' : 'sun');
+    btn.title = label;
+    btn.setAttribute('aria-label',label);
+  });
 }
 
 function toggleTheme() {

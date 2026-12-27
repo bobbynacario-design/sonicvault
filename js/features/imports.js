@@ -23,6 +23,11 @@ function refreshImportText(item,field) {
       if (title !== document.activeElement) title.value = item.title;
       editor.querySelector('.section-title').textContent = item.title || 'Untitled release';
     }
+    var hint = document.getElementById('import-link-preview');
+    if (hint) {
+      hint.textContent = importLinkPreview(item);
+      hint.hidden = !hint.textContent;
+    }
     editor.querySelector('.upload-lyrics-banner').hidden = hasLyrics(item);
     editor.querySelector('.lyrics-status').hidden = hasLyrics(item);
     editor.querySelector('.upload-queue-status').textContent =
@@ -80,14 +85,18 @@ function renderUploadProgress() {
 function renderImportResults() {
   var el = document.getElementById('import-results');
   if (!el) return;
+  var open = el.querySelector && el.querySelector('details[open]');
   el.innerHTML = [
     { label:'Saved', rows:_importSaved },
     { label:'Skipped in last selection', rows:_importSkipped }
   ].map(function(group) {
     if (!group.rows.length) return '';
-    return '<details><summary>' + group.label + ' (' + group.rows.length + ')</summary><ul>'
+    return '<details' + (open && open.textContent.startsWith(group.label) ? ' open' : '') + '><summary>' + group.label + ' (' + group.rows.length + ')</summary><ul>'
       + group.rows.map(function(row) {
-        return '<li>' + esc(row.name) + ' · ' + esc(row.reason || row.title) + '</li>';
+        var t = row.trackId && getVaultTrack(row.trackId);
+        var label = t && importLinkLabel(t);
+        return '<li>' + esc(row.name) + ' · ' + esc(row.reason || row.title)
+          + (label ? ' · ' + esc(label) + ' ' + projectButton('Workspace','openSongWorkspace(' + JSON.stringify(t.id) + ')') : '') + '</li>';
       }).join('') + '</ul></details>';
   }).join('');
 }
@@ -195,7 +204,7 @@ async function runImport(status, id) {
           ['title','genre','mood','source','coverStyle','prompt','lyrics'].forEach(function(field) {
             existing[field] = track[field];
           });
-          persistTracks();
+          persistImportedTracks([existing]);
         } else addTracksToVault([track]);
         _importSaved.push({ name:item.file.name, size:item.file.size, title:track.title, trackId:track.id });
         saved++;

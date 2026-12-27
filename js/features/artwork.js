@@ -296,7 +296,8 @@ function fillLyricsFromTag(track, bytes) {
   var privateTrack = (tracks || []).find(function(item) { return item.id === track.id; });
   if (privateTrack && !hasLyrics(privateTrack)) {
     privateTrack.lyrics = text;
-    persistTracks();
+    if (privateTrack.importLink && privateTrack.importLink.status === 'waiting') persistImportedTracks([privateTrack]);
+    else persistTracks();
     _lyricsFilledThisSweep = true;
     if (_currentTrack && _currentTrack.id === privateTrack.id) updateExpandedPlayer();
   }

@@ -43,6 +43,7 @@ function app({ paint, store = {}, images = new Map() } = {}) {
     workerError: async (response) => (await response.json()).error
   });
   for (const file of ["util", "tracks", "release-cover"]) vm.runInContext(read("js/data/" + file + ".js"), ctx);
+  vm.runInContext(read("js/features/tools.js"), ctx);
   vm.runInContext(read("js/features/release-cover.js"), ctx);
   ctx.blobToImage = async (blob) => ({ naturalWidth: 1536, naturalHeight: 1536, src: "blob:" + ++serial, text: await blob.text() });
   ctx.drawReleaseCover = async () => {};

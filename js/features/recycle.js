@@ -59,7 +59,7 @@ function restoreBinItem(kind, id) {
 function purgeBinItem(kind, id) {
   var bin = kind === 'track' ? deletedTracks : deletedPlaylists;
   var i = bin.findIndex(function(item) { return item.id === id; });
-  if (i < 0 || !confirm('Permanently remove “' + (bin[i].title || bin[i].name || 'Untitled') + '” from the vault? This cannot be undone. Hosted audio is unchanged.')) return;
+  if (i < 0 || !confirm('Permanently remove “' + (bin[i].title || bin[i].name || 'Untitled') + '” from the vault? This cannot be undone. Hosted audio stays online. Review unused files in Backup.')) return;
   bin.splice(i, 1);
   if (kind === 'track') {
     // Offline startup may have a cached bin but no server shadow yet.
@@ -69,6 +69,7 @@ function purgeBinItem(kind, id) {
     }
   } else persistPlaylists();
   renderBin();
+  if (typeof renderCloudStorage === 'function') renderCloudStorage();
   showToast('Removed from the vault');
 }
 

@@ -48,7 +48,7 @@ function storyTimes(track) {
   return resolveLyricTimes(sync.lines, storyDuration(track));
 }
 
-function openStoryClip(id) {
+function startStoryClip(id) {
   var track = getVaultTrack(id);
   if (!track) { showToast('Only songs in your vault can be made into clips.'); return; }
   if (!track.audioURL && !track.audioData) { showToast('This song has no audio to make a clip from.'); return; }
@@ -61,10 +61,6 @@ function openStoryClip(id) {
   syncKeptStoryClips();
   prepareStoryScene(track).then(drawStoryPreview);
   timeStoryLyrics(track);
-}
-
-function storyClipCurrentTrack() {
-  if (_currentTrack) openStoryClip(_currentTrack.id);
 }
 
 function closeStoryClip() {

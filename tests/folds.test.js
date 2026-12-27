@@ -12,6 +12,7 @@ const css = read("styles/app.css");
 function load(files) {
   const nodes = {};
   const v = {
+    _coverDemoActive: false,
     nodes, document: { getElementById: (id) => nodes[id] || null, querySelector: () => null, querySelectorAll: () => [] },
     esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"), attr: (s) => String(s).replace(/"/g, "&quot;"),
     jsq: (s) => "'" + s + "'", jsv: JSON.stringify, icon: (name) => "<svg " + name + ">", _currentTrack: null, buildCoverArt: (track) => "<song>" + track.id + "</song>"
@@ -79,6 +80,16 @@ test("Home keeps the chosen tab, and falls back to the first when its songs are 
   v.chooseShelf("Most played");
   assert.deepEqual(chosen(v.shelvesHTML(shelves([{ id: "b" }]))), ["Most played", "Most played"]);
   assert.deepEqual(chosen(v.shelvesHTML(shelves([]))), ["Recently added", "Recently added"]);
+});
+
+test("demo shelves change covers while the regular library still plays songs", () => {
+  const v = load(["home"]);
+  const card = () => v.buildMiniTrackCard({id:"a", title:"Neon"}, "Recent", ["a"]);
+  assert.match(card(), /startPlayback/);
+  v._coverDemoActive = true;
+  assert.match(card(), /Change cover for Neon/);
+  assert.match(card(), /cycleTrackCover/);
+  assert.doesNotMatch(card(), /startPlayback|Play Neon/);
 });
 
 test("closing cards and hiding rails happens on phones only", () => {

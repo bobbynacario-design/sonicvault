@@ -30,9 +30,10 @@ function trackTimestamp(track) {
 // array order used to break that tie -- the watcher prepended, so the newest
 // import sorted first. Per-track documents arrive in document-id order
 // instead, which would have flipped same-day imports to oldest-first. Track
-// ids carry their own epoch, so use that as the tiebreaker explicitly rather
-// than depending on the order the snapshot happens to arrive in.
+// ids traditionally carry their own epoch. Content-based watcher IDs
+// instead store the same millisecond timestamp in importedAt.
 function trackIdTimestamp(track) {
+  if (track && Number.isSafeInteger(track.importedAt)) return track.importedAt;
   var match = String(track && track.id || '').match(/^t-(\d+)/);
   return match ? parseInt(match[1], 10) : 0;
 }

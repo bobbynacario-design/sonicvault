@@ -181,6 +181,15 @@ async function readAudioMetadata(filePath) {
 }
 
 // ─── Core: process a new file ─────────────────────────────────────────────────
+var {watcherImporter,saveWatcherRecording} = require('./watcher-import');
+var importRecording = watcherImporter(
+  db.collection(TRACKS_COLLECTION),
+  (file, id) => cloudinary.uploader.upload(file, {
+    resource_type: 'video', folder: CLOUDINARY_FOLDER, public_id: id,
+    use_filename: false, overwrite: false
+  }),
+  (ref, track) => saveWatcherRecording(db, db.collection(COLLECTION), ref, track)
+);
 var processing = {};  // debounce guard
 
 async function processFile(filePath) {
@@ -208,69 +217,54 @@ async function processFile(filePath) {
       return;
     }
 
-    log(filename + ' (' + formatBytes(fileSize) + ') — uploading to Cloudinary...');
+    log(filename + ' (' + formatBytes(fileSize) + ') — checking for duplicates...');
 
     try {
-      // Generate track ID
-      var trackId = 't-' + Date.now();
-
-      // Duration, and the lyric sheet Suno embeds in the file
-      var audioInfo = await readAudioMetadata(filePath);
-      var duration = audioInfo.duration;
-
-      // Upload to Cloudinary
-      var result = await cloudinary.uploader.upload(filePath, {
-        resource_type: 'video',  // Cloudinary uses 'video' for audio files
-        folder:        CLOUDINARY_FOLDER,
-        public_id:     trackId,
-        use_filename:  false
+      const result = await importRecording({path:filePath, name:filename, size:fileSize}, async function(trackId) {
+        const audioInfo = await readAudioMetadata(filePath);
+        // Build track object
+        var title = cleanTitle(filename);
+        return {
+          id:           trackId,
+          title:        title,
+          genre:        'Other',
+          mood:         'Energetic',
+          source:       'Suno',
+          coverStyle:   pickCoverStyle({ title: title, genre: 'Other', mood: 'Energetic', source: 'Suno', fileName: filename }),
+          prompt:       '',
+          lyrics:       audioInfo.lyrics,
+          importedAt:   Date.now(),
+          duration:     audioInfo.duration,
+          waveform:     [],
+          created:      todayISO(),
+          plays:        0,
+          shared:       false,
+          fileSize:     fileSize,
+          fileName:     filename,
+          autoImported: true,
+          aiTags:       [],
+          aiSummary:    '',
+          aiMood:       '',
+          aiGenre:      '',
+          aiTheme:      '',
+          aiEnergy:     '',
+          aiVocalStyle: '',
+          aiEra:        '',
+          aiInstruments: [],
+          aiExplicit:   false,
+          aiMetadataVersion: 0,
+          aiGeneratedAt: ''
+        };
       });
-      var downloadURL = result.secure_url;
+      const track = result.track;
+      log(result.duplicate
+        ? 'Skipped existing recording "' + track.title + '"' + (track.deletedAt ? ' (in recycle bin)' : '')
+        : 'Added "' + track.title + '" to SonicVault' + (track.lyrics ? ' (with lyrics)' : ''));
 
-      log('Upload complete → ' + downloadURL);
-
-      // Build track object
-      var title = cleanTitle(filename);
-      var track = {
-        id:           trackId,
-        title:        title,
-        genre:        'Other',
-        mood:         'Energetic',
-        source:       'Suno',
-        coverStyle:   pickCoverStyle({ title: title, genre: 'Other', mood: 'Energetic', source: 'Suno', fileName: filename }),
-        prompt:       '',
-        lyrics:       audioInfo.lyrics,
-        audioURL:     downloadURL,
-        duration:     duration,
-        waveform:     [],
-        created:      todayISO(),
-        plays:        0,
-        shared:       false,
-        fileSize:     fileSize,
-        fileName:     filename,
-        autoImported: true,
-        aiTags:       [],
-        aiSummary:    '',
-        aiMood:       '',
-        aiGenre:      '',
-        aiTheme:      '',
-        aiEnergy:     '',
-        aiVocalStyle: '',
-        aiEra:        '',
-        aiInstruments: [],
-        aiExplicit:   false,
-        aiMetadataVersion: 0,
-        aiGeneratedAt: ''
-      };
-
-      // One document per track. The previous read-modify-write of a single
-      // `tracks` document raced the web app: an import landing during a
-      // play-count save silently clobbered one side or the other. Writing
-      // this track's own document touches nothing else, so there is no race
-      // left to lose -- and no shared 1MiB ceiling to grow into.
-      await db.collection(TRACKS_COLLECTION).doc(trackId).set(track);
-
-      log('Track "' + title + '" added to SonicVault ✓' + (audioInfo.lyrics ? ' (with lyrics)' : ''));
+      if (!result.duplicate && track.importLink) {
+        if (track.importLink.status === 'linked') log('Linked to ' + (track.importLink.projectId ? 'project' : 'Song Lab draft'));
+        if (track.importLink.status === 'review') log('Review potential links in the song workspace');
+      }
 
       // Move to imported/ subfolder
       var importedDir = path.join(path.dirname(filePath), 'imported');
@@ -278,7 +272,7 @@ async function processFile(filePath) {
       var dest = path.join(importedDir, filename);
       // Avoid collisions if same filename exists
       if (fs.existsSync(dest)) {
-        dest = path.join(importedDir, trackId + '_' + filename);
+        dest = path.join(importedDir, require('node:crypto').randomUUID() + '_' + filename);
       }
       fs.renameSync(filePath, dest);
       log('Moved to imported/');

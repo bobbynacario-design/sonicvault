@@ -17,7 +17,6 @@
 
 var RELEASE_COVER_PX = 3000;
 var RELEASE_COVER_CACHE = 'sv-covers-v1';
-var RELEASE_COVER_META_KEY = 'sv_release_covers';
 var RELEASE_COVER_FONTS = 'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Fraunces:opsz,wght@36,500;36,700&display=swap';
 var _releaseCover = newReleaseCoverState('');
 var RELEASE_COVER_MAX_FILE = 25 * 1024 * 1024;
@@ -30,15 +29,6 @@ function newReleaseCoverState(id) {
   return { id:id, image:null, crop:null, own:false, busy:false, note:'', error:false, sceneBusy:false, sceneNote:'', ideas:[], idea:0, pictures:[], chosen:null, urls:{} };
 }
 
-function readReleaseCoverMeta() {
-  try {
-    var map = JSON.parse(localStorage.getItem(RELEASE_COVER_META_KEY) || '{}');
-    return map && typeof map === 'object' && !Array.isArray(map) ? map : {};
-  } catch (e) {
-    return {};
-  }
-}
-
 function saveReleaseCoverMeta(id, fields) {
   var map = readReleaseCoverMeta();
   map[id] = Object.assign({}, map[id], fields);
@@ -47,19 +37,6 @@ function saveReleaseCoverMeta(id, fields) {
 
 function releaseCoverKey(id, key) {
   return './__covers/' + encodeURIComponent(id) + (key ? '/' + encodeURIComponent(key) : '');
-}
-
-function releaseArtistName() {
-  return String(appSettings && appSettings.release && appSettings.release.artistName || '');
-}
-
-// Synced with the settings, like the plan date: it's the same on every
-// release.
-function setReleaseArtistName(value) {
-  appSettings = window.appSettings || appSettings || {};
-  appSettings.release = Object.assign({}, appSettings.release, { artistName:String(value || '').trim().slice(0, 120) });
-  window.appSettings = appSettings;
-  save('settings', appSettings);
 }
 
 function releaseCoverField(name) {
@@ -88,7 +65,7 @@ function releaseCoverSelect(name, label, options, value, onchange) {
     }).join('') + '</select></div>';
 }
 
-async function openReleaseCover(id) {
+async function startReleaseCover(id) {
   var track = getVaultTrack(id);
   if (!track) return;
   var meta = readReleaseCoverMeta()[id] || {};
@@ -258,7 +235,7 @@ function renderReleaseCoverNote() {
   note.classList.toggle('tidy-error', !!state.error);
   note.textContent = state.note || (_aiConfig && _aiConfig.endpoint
     ? 'A picture uses about 235 of the 10,000 AI units Cloudflare gives free each day (shared with lyric timing and search). “Paint it finer” draws objects better, for about 1,600.'
-    : 'Connect the AI worker under Import to paint a picture. The words can be laid out now.');
+    : 'Connect the AI worker in Settings → AI services to paint a picture. The words can be laid out now.');
 }
 
 // Every picture kept for the song, to go back to.

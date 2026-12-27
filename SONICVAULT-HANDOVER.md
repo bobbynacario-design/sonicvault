@@ -15,7 +15,8 @@ SonicVault is a personal music curation web app for managing AI-generated songs 
 - `js/features/*.js` — one file per feature, each owning its own state (`player.js` owns `_audio` and the queue, `library.js` the filters and shelf, `vault.js` the `tracks`/`playlists`/`appSettings` arrays, ...).
 - `js/boot.js` — loads last; paints the first frame, so everything it calls must already be defined.
 - All classic scripts share one global scope. That is what lets inline `onclick="playTrack(...)"` handlers reach feature functions, so: top-level `var`/`function` only (never `let`/`const`/`class`), and no name declared in two files. Code that *runs* while a file loads may only use files loaded before it; code inside functions can call anything.
-- Every local script and `styles/app.css` carry one shared `?v=` token in `index.html`. Bump it on every deploy — `sw.js` serves same-origin files cache-first. A new script must also be listed in `sw.js` `SHELL_ASSETS`. `npm test` checks all of this.
+- Keep the shared `?v=` token in `index.html` and `SHELL_BUILD` in `sw.js` in sync on every deploy. Include every local script in `SHELL_ASSETS`. The worker precaches the versioned URLs after page load, including tools that have never opened. A build change rotates only the shell cache.
+- `js/features/tools.js` handles first use of story clips, karaoke, recording, comparison, release artwork and restore preview. Their scripts live in inert `<template data-tool="...">` groups. Put functions needed to render menus or availability checks in the startup scripts. Run `npm test` to check the startup budget, script loading and offline inventory.
 
 ## Tech Stack
 - **Frontend:** Vanilla HTML/CSS/JS, no frameworks
@@ -50,6 +51,17 @@ import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstat
 ```
 
 Note: Firebase Storage is NOT used. Audio files are stored in Cloudinary.
+
+## Cloud audio review
+
+Open **Settings → Backup & recovery → Cloud audio** for estimates of linked recordings, instrumentals and karaoke takes. Recycle bin totals exclude links still used by active songs. Estimates count distinct URLs and use file sizes where available. Removing a song from the vault leaves its Cloudinary files in place.
+
+On the watcher computer, use the same Firebase Admin service account and Cloudinary API credentials as the watcher. Keep the credentials private. The browser has no delete capability.
+
+1. Run `npm run storage:review` for a read-only inventory. The report groups original upload bytes by status and prints a separate cleanup command for each candidate. It covers recognized audio formats directly under the `sonicvault-bob/audio/` public ID prefix. Images, nested paths and unsupported formats are excluded.
+2. Check the public ID, format, size and creation date in Cloudinary. Active songs, the recycle bin, settings, migration rollback data and public snapshots all protect linked files. Uploads and replacements less than seven days old are protected. A candidate may still be used in an exported playlist, offline edit, old backup or external link.
+3. Before any permanent deletion, keep a separate copy of the file, finish syncing all devices, pause the watcher and avoid changes in other tabs. Run only the printed `npm run storage:cleanup -- <receipt>` command for the file you have verified. Receipts expire in 24 hours. The tool rechecks the asset and reads Firestore again before deleting by immutable asset ID. The two providers cannot perform one atomic transaction.
+4. Repeat the read-only review to verify the result. If a command reports an uncertain outcome, review again before retrying. Neither the browser nor the watcher deletes media automatically.
 
 ## Cloudinary Config
 ```javascript
@@ -231,6 +243,38 @@ Applied via `body.light` class toggle. All component overrides use `body.light .
 - Genre colors mapped in `getGenreColor()` function
 
 ## Current Features
+
+### Listening, collections and monthly recaps
+
+- The workspace and expanded player share private favorite and one-to-five-star controls. Tap the selected star to clear a rating. The Library menu also toggles favorites. These fields stay off the public track and playlist snapshots.
+- Playlists has Albums, Collections, Smart and Favorites filters. Albums and collections reuse the ordered playlist model, offline cache, recycle bin and export paths. The first recording supplies the album art. Existing playlists default to the regular playlist type. Change type under Edit details and order.
+- Smart playlists combine all conditions by default. Any condition, minimum rating, favorite status, album or collection membership, play ranges and custom ordering resolve against the current vault. Only fixed lists can be shared.
+- The expanded player has Focus and a device-specific transition picker. Gapless hands off the buffered element at the end. Crossfade starts it 2, 4 or 8 seconds early when ready. Audio policy or network delays can still cause gaps. Devices without volume control use buffered handoff. Existing fade preferences map to four seconds. Register persistent player events via onPlayerEvent so they follow the active audio element.
+- Insights reads the private play and skip day maps for monthly totals. Estimated time counts a full duration per play and up to 15 seconds per skip. Recent sessions use the last 500 private starts in settings.listeningLog, split at 30 minutes between starts. The latest eight sessions in a month can replay in first-heard order with duplicates collapsed. Historic day totals have no timestamps for reconstructing sessions.
+- Regression coverage lives in tests/listener.test.js. The local browser checks used the cover demo and an isolated silent WAV fixture.
+
+### Automatic links on import
+
+- Browser imports, saved Lyria recordings and the folder watcher share the matcher in js/data/import-links.js. It runs for new recordings. Sync and restore leave old recordings alone. A watcher recording without lyrics waits for the first sheet recovered from tags or added in Edit details.
+- The matcher checks project revisions, Song Lab originals and pronunciation variants. Exact normalized lyrics outrank partial matches. A partial match requires at least six distinct shared lines covering at least 80% of each sheet. A project with the same base title can also match through an existing take with the same full lyrics. A project idea or style-only draft requires a matching title and a matching prompt of at least 24 normalized characters.
+- A unique winner links the recording. Song Lab originals can stand alone. No project is created automatically. Ties go to review in the song workspace. Import shows a preview and the saved results. Overview and Lyrics show the association and let the owner undo it. Published projects are excluded. Selecting a new master remains a separate action.
+- Private track.importLink stores the outcome, project ID, original revision number and Song Lab draft ID where applicable. Project membership remains in project.takes. The watcher commits both documents in a Firestore transaction. Browser changes use the normal offline queue. Public snapshots omit these private references.
+- Run npm test, npm run test:links and npm run test:rules. The last two use a local Firestore emulator. Restart the folder watcher after updating its code and keep js/data/import-links.js and js/data/projects.js alongside it in the repository.
+
+### Song workspace and creator Home
+
+- Open a recording from Home, either Library layout, an expanded version list, the private player or a project. Overview, Lyrics, Versions and Release use the current vault records. Back or Escape returns to the originating view. There is no new synced document or public route.
+- Library main applies to the version group. Project master applies only to explicitly linked takes. A song linked to multiple projects has a selector. The release plan belongs to the selected recording, while the project checklist belongs to the master.
+- Continue working shows up to five items per group. In progress includes projects without recordings. Recent imports prioritizes the newest unplayed recordings without project links, public shares or release plans. Upcoming releases uses today and later dates without a saved Spotify link. Listener interest uses weekly plays and hearts from the owner’s existing audience request. Use Load audience or Refresh audience to update it.
+- See js/data/workspace.js, js/features/workspace.js, js/features/home.js and tests/workspace.test.js.
+
+### Navigation
+
+- Home, Playlists, Create, Import and Insights remain the five main tabs. Search and Settings live in the desktop sidebar and phone header.
+- Search opens the existing library filters and results. Press `/` to focus it, Escape to clear the query, and Escape again or Done to return. Manage opens bulk editing, the recycle bin, library health and Tidy up. Bulk editing respects the current filters.
+- Create switches between Song lab and Projects. Insights switches between Overview and Publishing. Opening Publishing loads the owner's live inventory on demand.
+- Settings contains AI services and Backup & recovery. On phones it also has the theme and keyboard shortcut controls. Import contains the audio queue and editor.
+- Secondary views share their parent page in `js/features/routes.js`. The section buttons target `section-<view>` panels, which stay mounted across switches to preserve form input.
 - [x] Audio upload with drag-and-drop (MP3/WAV/M4A, up to 100MB)
 - [x] Cloudinary storage for audio files with upload progress bar
 - [x] Firestore metadata sync with real-time cross-device updates
@@ -288,10 +332,10 @@ A separate Node.js script that runs locally on Bob's Windows machine.
 ### How it works
 1. Monitors `C:\Users\BobbyNacario\Downloads\Suno` for new MP3/WAV/M4A files
 2. Waits for file size to stabilize (confirms download is complete)
-3. Uploads audio to Cloudinary (signed upload, credentials loaded from local environment variables)
-4. Builds track metadata object (title cleaned from filename, waveform generated)
-5. Prepends track to Firestore `tracks` doc
-6. Moves file to `imported/` subfolder to prevent re-processing
+3. Uses `watcher-import.js` to check a SHA-256 content ID against Firestore, including recycled songs. Older and web imports fall back to filename and byte size.
+4. For new files, reads metadata and uploads to Cloudinary with a stable public ID and overwriting disabled.
+5. Creates one track document with its own `importedAt` timestamp. A retry after a failed write reuses the same asset ID and cannot overwrite edits.
+6. Moves successful imports and detected copies to `imported/`. Failures leave the original in place. Move the file out and back while the watcher runs to retry.
 7. SonicVault's `onSnapshot` listener picks up the change automatically
 
 ### Running the watcher

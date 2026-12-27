@@ -123,15 +123,15 @@ function resumeActions(track) {
   return '<button class="sec-action primary has-icon" onclick="resumePlayback()">' + icon('play') + esc(label) + '</button>';
 }
 
-_audio.addEventListener('loadedmetadata', applyResumePosition);
-_audio.addEventListener('playing', function() {
+onPlayerEvent('loadedmetadata', applyResumePosition);
+onPlayerEvent('playing', function() {
   applyResumePosition();
   savePlaybackPosition(true);
   if (canSavePlayback() && _activeView === 'library') renderLibraryHome();
 });
-_audio.addEventListener('timeupdate', function() { savePlaybackPosition(false); });
-_audio.addEventListener('seeked', function() { savePlaybackPosition(true); });
-_audio.addEventListener('pause', function() {
+onPlayerEvent('timeupdate', function() { savePlaybackPosition(false); });
+onPlayerEvent('seeked', function() { savePlaybackPosition(true); });
+onPlayerEvent('pause', function() {
   if (!_audio.paused || !_audio.readyState) return;
   savePlaybackPosition(true);
   if (canSavePlayback() && _activeView === 'library') renderLibraryHome();

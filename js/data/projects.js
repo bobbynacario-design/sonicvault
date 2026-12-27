@@ -93,3 +93,5 @@ function validSongProjects(list) {
       && Array.isArray(p.events) && p.events.every(function(e) { return e && typeof e.text === 'string'; });
   });
 }
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { validSongProjects };

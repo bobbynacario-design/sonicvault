@@ -2,6 +2,21 @@
 // player prefs, and the docked now-playing bar.
 
 var _audio = new Audio();
+var _playerEvents = [];
+
+function onPlayerEvent(type,handler) {
+  _playerEvents.push({type:type,handler:handler});
+  _audio.addEventListener(type,handler);
+}
+
+function activatePlayerAudio(audio) {
+  _playerEvents.forEach(function(event) {
+    _audio.removeEventListener(event.type,event.handler);
+    audio.addEventListener(event.type,event.handler);
+  });
+  _audio = audio;
+}
+
 var _currentTrack = null;
 var _isPlaying = false;
 var _playQueueIds = [];
@@ -109,6 +124,7 @@ function queueSongs(ids) {
 }
 
 function queueMenuItems(track) {
+  if (window._coverDemoActive) return '';
   var stop = 'event.stopPropagation();closeAllCardMenus();';
   return '<button role="menuitem" onclick="' + stop + 'queueSong(' + jsq(track.id) + ', &quot;next&quot;)">Play next</button>'
     + '<button role="menuitem" onclick="' + stop + 'queueSong(' + jsq(track.id) + ', &quot;end&quot;)">Add to queue</button>';
@@ -144,7 +160,7 @@ function savePlayerPrefs() {
     repeat: _repeatMode,
     volume: _userVolume,
     rate: _playbackRate,
-    smooth: _playerPrefs.smooth === true,
+    transition: transitionMode(),
     level: _playerPrefs.level !== false
   }));
 }
@@ -167,6 +183,7 @@ function cycleRepeat() {
 }
 
 function setPlayerVolume(value) {
+  finishOverlap();
   var vol = Math.max(0, Math.min(1, Number(value) || 0));
   if (typeof cancelVolumeRamp === 'function') cancelVolumeRamp();
   _userVolume = vol;
@@ -236,12 +253,13 @@ function rememberPlayback(track) {
   history.unshift(track.id);
   appSettings.lastPlayedTrackId = track.id;
   appSettings.lastPlayedAt = Date.now();
+  if (_routeState.mode === 'app') appSettings.listeningLog = appendListeningStart(appSettings.listeningLog,track.id,appSettings.lastPlayedAt);
   appSettings.playHistory = history.slice(0, 24);
   window.appSettings = appSettings;
   save('settings', appSettings);
 }
 
-function updateNowPlaying() {
+function updateNowPlaying(skipRouteRender) {
   var bar = document.getElementById('now-playing');
   var art = document.getElementById('np-art');
   var mobileNav = document.getElementById('mobile-nav');
@@ -260,7 +278,7 @@ function updateNowPlaying() {
     clearMediaSession();
     updateExpandedPlayer();
     syncPlayerHeightVar();
-    if (_routeState.mode !== 'app') renderRouteAwareView(true);
+    if (!skipRouteRender && _routeState.mode !== 'app') renderRouteAwareView(true);
     return;
   }
 
@@ -284,7 +302,7 @@ function updateNowPlaying() {
   updateMediaSession();
   updateExpandedPlayer();
   syncPlayerHeightVar();
-  if (_routeState.mode !== 'app') renderRouteAwareView(true);
+  if (!skipRouteRender && _routeState.mode !== 'app') renderRouteAwareView(true);
 }
 
 function updateMobileNavPulse() {
@@ -319,7 +337,7 @@ function syncPlayerHeightVar() {
 // noticeable layout cost during long tracks.
 var _lastWaveDraw = 0;
 var WAVE_DRAW_INTERVAL_MS = 200;
-_audio.addEventListener('timeupdate', function() {
+onPlayerEvent('timeupdate', function() {
   if (!_currentTrack) return;
   var pct = _audio.duration ? (_audio.currentTime / _audio.duration) * 100 : 0;
   document.getElementById('np-bar-fill').style.width = pct + '%';
@@ -343,7 +361,7 @@ _audio.addEventListener('timeupdate', function() {
   if (typeof smoothTransitionTick === 'function') smoothTransitionTick();
 });
 
-_audio.addEventListener('loadedmetadata', function() {
+onPlayerEvent('loadedmetadata', function() {
   document.getElementById('np-total').textContent = fmtTime(_audio.duration);
   document.getElementById('xp-total').textContent = fmtTime(_audio.duration);
   updateMediaSession();
@@ -351,10 +369,10 @@ _audio.addEventListener('loadedmetadata', function() {
 
 // Keep the mobile-nav pulse in sync with native audio play/pause events,
 // in addition to updateNowPlaying() which already runs on most state changes.
-_audio.addEventListener('play', function() { if (typeof updateMobileNavPulse === 'function') updateMobileNavPulse(); syncPlayerLiveState(); });
-_audio.addEventListener('pause', function() { if (typeof updateMobileNavPulse === 'function') updateMobileNavPulse(); syncPlayerLiveState(); });
+onPlayerEvent('play', function() { if (typeof updateMobileNavPulse === 'function') updateMobileNavPulse(); syncPlayerLiveState(); });
+onPlayerEvent('pause', function() { if (typeof updateMobileNavPulse === 'function') updateMobileNavPulse(); syncPlayerLiveState(); });
 
-_audio.addEventListener('ended', function() {
+onPlayerEvent('ended', function() {
   _isPlaying = false;
   // The sleep timer set to "end of song" stops here, whatever comes next.
   if (typeof consumeSleepAtTrackEnd === 'function' && consumeSleepAtTrackEnd()) {
@@ -380,12 +398,12 @@ _audio.addEventListener('ended', function() {
   }
 });
 
-_audio.addEventListener('play', function() {
+onPlayerEvent('play', function() {
   _isPlaying = true;
   updateMediaSession();
 });
 
-_audio.addEventListener('pause', function() {
+onPlayerEvent('pause', function() {
   _isPlaying = false;
   updateMediaSession();
 });
@@ -402,14 +420,15 @@ function skippedTrack(leaving, next) {
   return vaultTrack;
 }
 
-function startPlayback(id, queueIds, queueLabel, session, autoAdvance) {
+function startPlayback(id, queueIds, queueLabel, session, autoAdvance, overlapSeconds) {
   var track = getTrackById(id);
   if (!track) return;
+  if (window._coverDemoActive && !track.audioURL && !track.audioData) return;
   if (!track.audioURL && !track.audioData) {
     showToast('No audio source found for this track');
     return;
   }
-  var privateTrack = tracks.find(function(item) { return item.id === id; }) || null;
+  var privateTrack = _routeState.mode === 'app' && tracks.find(function(item) { return item.id === id; }) || null;
 
   if (queueIds && queueIds.length) {
     setPlaybackQueue(queueIds, queueLabel, id);
@@ -423,7 +442,7 @@ function startPlayback(id, queueIds, queueLabel, session, autoAdvance) {
     card.classList.remove('playing');
   });
 
-  if (!session && _currentTrack && _currentTrack.id === id && _isPlaying) {
+  if (!autoAdvance && !session && _currentTrack && _currentTrack.id === id && _isPlaying) {
     _audio.pause();
     _isPlaying = false;
     updateNowPlaying();
@@ -433,17 +452,14 @@ function startPlayback(id, queueIds, queueLabel, session, autoAdvance) {
 
   // Read before the new source resets the position. Songs that keep being
   // skipped drop out of the mixes and radio.
-  var skipped = session ? null : skippedTrack(_currentTrack, track);
+  var skipped = session || autoAdvance || _routeState.mode !== 'app' ? null : skippedTrack(_currentTrack, track);
   _currentTrack = track;
   beginPlaybackSource(track, session, autoAdvance);
-  _audio.src = track.audioURL || track.audioData;
+  var previous = usePlayerSource(track,autoAdvance,overlapSeconds);
   ensureWaveformForTrack(track);
 
   applyPlaybackRate();
-  _audio.play().catch(function(e) {
-    console.error('Playback error:', e);
-    showToast('Playback failed in this browser');
-  });
+  if (!overlapSeconds) playSelectedSource(track,previous);
   _isPlaying = true;
   if (skipped) skipped.skipDays = addPlayDay(skipped.skipDays, new Date());
   if (session) {
@@ -463,6 +479,7 @@ function startPlayback(id, queueIds, queueLabel, session, autoAdvance) {
     if (skipped) persistTracks();
   }
   updateNowPlaying();
+  if (privateTrack && _activeView === 'insights') renderMonthRecap();
   renderTracks(); // already refreshes the hero — no second renderLibraryHome()
 }
 

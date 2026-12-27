@@ -46,7 +46,7 @@ function app(store = {}, images = new Map()) {
     syncOwnerReady: () => false, getPublicTrackPool: () => []
   });
   ctx.window.addEventListener = () => {};
-  for (const file of ["data/covers", "features/artwork", "features/release-cover", "features/song-covers"]) {
+  for (const file of ["data/covers", "features/artwork", "features/tools", "features/release-cover", "features/song-covers"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/" + file + ".js"), "utf8"), ctx);
   }
   ctx.paletteFromBlob = async () => ({ a: "#123456", b: "#234567", c: "#345678", angle: 30 });

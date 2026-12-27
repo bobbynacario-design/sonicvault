@@ -45,12 +45,12 @@ test('Cloudinary estimate counts distinct sources including the bin and flags un
 
 function browser() {
   const nodes={};
-  for (const key of ['file','report','status','confirm','export']) nodes['restore-'+key]={innerHTML:'',textContent:''};
+  for (const key of ['file','report','status','confirm','export','repair']) nodes['restore-'+key]={innerHTML:'',textContent:''};
   const store=new Map();
   const v={window:null,document:{getElementById:id=>nodes[id]},nodes,
     localStorage:{setItem:(k,x)=>store.set(k,x),getItem:k=>store.get(k)},store,
     tracks:[{...song}],playlists:[],deletedTracks:[],deletedPlaylists:[],projectList:()=>[{id:'project'}],
-    Blob,backupPreview,sameBackupValue,openModal:id=>{v.open=id;},closeModal:()=>{v.open=null;},
+    Blob,File,backupPreview,sameBackupValue,openModal:id=>{v.open=id;},closeModal:()=>{v.open=null;},
     BACKUP_FORMAT,validateBackup,readVaultZipMetadata,validSongProjects:()=>true,stripVaultSecrets,appSettings:{artistName:'Example',aiWorker:{token:'SECRET'}},
     vaultAudioArchive,vaultAudioFiles,vaultCoverFiles,healthReport,
     songCoversWaiting:()=>v.waiting||[],syncSongCovers:async()=>{v.coverSyncs=(v.coverSyncs||0)+1;},getSongCoverIndex:()=>v.covers||{},
@@ -487,6 +487,122 @@ test('oversized projects, damaged recordings and unreadable files never expose a
   assert.match(v.messages.at(-1),/storage limit/);
 });
 
+test('audio repair is opt-in, targets verified files once and stages every use before applying',async()=>{
+  const v=browser();
+  const snapshot=v.buildVaultBackup();
+  snapshot.tracks=[
+    {...song,instrumentalURL:other.audioURL},
+    {...other,audioURL:url,deletedAt:1},
+    {...other,id:'c',instrumentalURL:url},
+    {...other,id:'d',audioURL:url+'-offline'},
+    {...other,id:'e',audioURL:'https://example.org/skip.mp3'}
+  ];
+  const zip=await vaultAudioArchive(snapshot,async file=>new Blob([file.url],{type:'audio/mpeg'}));
+  let applied,uploads=0,checks=0;
+  v.applyBackup=data=>{applied=data;};
+  v.checkAudioSource=async src=>{
+    checks++;
+    assert.ok(src.startsWith(url));
+    return src===url?'HTTP 404':src===other.audioURL?'ok':'unknown';
+  };
+  v.uploadToCloudinary=async file=>{
+    uploads++;
+    assert.equal(await file.text(),url);
+    assert.match(file.name,/\.mp3$/);
+    return url+'-new';
+  };
+  await v.restoreVault([zip]);
+  assert.equal(checks,0);
+  assert.equal(v.nodes['restore-repair'].hidden,false);
+  v.confirm=()=>false;
+  await v.repairRestoreAudio();
+  assert.equal(uploads,0);
+  assert.equal(checks,3);
+  v.confirm=()=>true;
+  await v.repairRestoreAudio();
+  assert.equal(uploads,1);
+  assert.equal(applied,undefined);
+  assert.equal(v.tracks[0].audioURL,url);
+  assert.match(v.nodes['restore-report'].innerHTML,/1 repaired · 0 missing · 2 unverified/);
+  v.confirmRestorePreview();
+  assert.equal(applied.tracks[0].audioURL,url+'-new');
+  assert.equal(applied.tracks[1].audioURL,url+'-new');
+  assert.equal(applied.tracks[2].instrumentalURL,url+'-new');
+  assert.equal(applied.tracks[0].instrumentalURL,other.audioURL);
+  assert.equal(applied.tracks[3].audioURL,url+'-offline');
+  assert.equal(applied.tracks[4].audioURL,'https://example.org/skip.mp3');
+});
+
+test('failed instrumental repair retries only the missing file and keeps the previous upload',async()=>{
+  const v=browser();
+  v.tracks[0].instrumentalURL=other.audioURL;
+  const zip=await vaultAudioArchive(v.buildVaultBackup(),async f=>new Blob([f.url]));
+  await v.restoreVault([zip]);
+  v.confirm=()=>true;
+  v.checkAudioSource=async()=> 'HTTP 410';
+  const uploads=[];
+  v.uploadToCloudinary=async file=>{
+    uploads.push(await file.text());
+    if (uploads.length===2) throw Error('network');
+    return url+uploads.length;
+  };
+  await v.repairRestoreAudio();
+  assert.match(v.nodes['restore-report'].innerHTML,/1 repaired · 1 missing/);
+  await v.repairRestoreAudio();
+  assert.deepEqual(uploads,[url,other.audioURL,other.audioURL]);
+  assert.equal(v._restorePreview.data.tracks[0].audioURL,url+'1');
+  assert.equal(v._restorePreview.data.tracks[0].instrumentalURL,url+'3');
+});
+
+test('repair blocks concurrent replacement and stops on close or owner change',async()=>{
+  for (const close of [true,false]) {
+    const v=browser();
+    const zip=await vaultAudioArchive(v.buildVaultBackup(),async()=>new Blob(['audio']));
+    await v.restoreVault([zip]);
+    let finish;
+    v.checkAudioSource=()=>new Promise(resolve=>{finish=resolve;});
+    v.confirm=()=>assert.fail('no confirmation allowed');
+    v.uploadToCloudinary=()=>assert.fail('no upload allowed');
+    const repair=v.repairRestoreAudio();
+    assert.equal(v.nodes['restore-confirm'].disabled,true);
+    v.confirmRestorePreview();
+    await v.repairRestoreAudio();
+    if (close) v.cancelRestorePreview();
+    else v.fbOwnerUser.uid='changed';
+    finish('HTTP 404');
+    await repair;
+    assert.equal(v._restorePreview,null);
+    assert.equal(v.nodes['restore-report'].innerHTML,'');
+  }
+});
+
+test('closing during an upload aborts the request and ignores late success',async()=>{
+  const v=browser();
+  v.tracks.push({...other});
+  const zip=await vaultAudioArchive(v.buildVaultBackup(),async()=>new Blob(['audio']));
+  await v.restoreVault([zip]);
+  const job=v._restorePreview;
+  let resolveUpload, started, count=0;
+  const start=new Promise(resolve=>{started=resolve;});
+  v.confirm=()=>true;
+  v.checkAudioSource=async()=> 'HTTP 404';
+  v.uploadToCloudinary=(file,progress,signal)=>{
+    count++;
+    started(signal);
+    return new Promise(resolve=>{resolveUpload=resolve;});
+  };
+  const repair=v.repairRestoreAudio();
+  const signal=await start;
+  v.cancelRestorePreview();
+  assert.equal(signal.aborted,true);
+  resolveUpload(url+'-late');
+  await repair;
+  assert.equal(count,1);
+  assert.equal(job.data.tracks[0].audioURL,url);
+  assert.equal(v._restorePreview,null);
+  assert.equal(v.nodes['restore-report'].innerHTML,'');
+});
+
 // ── Covers in the audio ZIP ──
 const coverURL='https://res.cloudinary.com/dtw4em0ob/image/upload/v1/sonicvault-bob/audio/cov.jpg';
 const picture=(text='picture')=>new Response(text,{headers:{'Content-Type':'image/jpeg'}});
@@ -575,4 +691,23 @@ test('both backups say when a cover is not online yet',async()=>{
   v.waiting=[song,other];
   await v.exportAudioBackup();
   assert.match(v.messages.at(-1),/2 covers aren’t online yet/);
+});
+
+test('Backup shows linked cloud usage only to the owner and clears private totals on sign-out',()=>{
+  const v=browser();
+  v._activeView='backup';
+  v.syncOwnerReady=()=>true;
+  v.deletedTracks=[song,other];
+  const root=v.nodes['cloud-storage']={};
+  const summary=v.nodes['cloud-storage-summary']={};
+  v.renderBackupPanel();
+  assert.equal(root.hidden,false);
+  assert.match(summary.textContent,/Active songs · 1 link .*Recycle bin only · 1 link/);
+  for (const state of [{_coverDemoActive:true},{_coverDemoActive:false,fbOwnerUser:null}]) {
+    Object.assign(v,state);
+    summary.textContent='private';
+    v.renderCloudStorage();
+    assert.equal(root.hidden,true);
+    assert.equal(summary.textContent,'');
+  }
 });

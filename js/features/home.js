@@ -169,8 +169,8 @@ function buildMiniRail(list, label, emptyHTML) {
 function buildMiniTrackCard(track, queueLabel, queueIds) {
   return ''
     + '<div class="mini-track-card" role="button" tabindex="0"'
-    +   ' aria-label="' + attr('Play ' + (track.title || 'track') + ' from ' + (queueLabel || 'Curated shelf')) + '"'
-    +   ' onclick="startPlayback(' + jsq(track.id) + ', ' + jsv(queueIds || [track.id]) + ', ' + jsq(queueLabel || 'Curated shelf') + ')">'
+    +   ' aria-label="' + attr((_coverDemoActive ? 'Change cover for ' : 'Play ') + (track.title || 'track') + ' from ' + (queueLabel || 'Curated shelf')) + '"'
+    +   (_coverDemoActive ? ' onclick="cycleTrackCover(' + jsq(track.id) + ')">' : ' onclick="startPlayback(' + jsq(track.id) + ', ' + jsv(queueIds || [track.id]) + ', ' + jsq(queueLabel || 'Curated shelf') + ')">')
     +   buildCoverArt(track, 'xs', false)
     +   '<div class="side-item-copy">'
     +     '<div class="mini-track-title">' + esc(track.title) + '</div>'
@@ -223,7 +223,7 @@ function renderLibraryHome() {
   }
 
   if (!tracks.length) {
-    el.innerHTML = '<div class="section-card"><div class="section-inner"><div class="empty-state"><strong>Start your private label.</strong>Upload your first Suno track or let the watcher auto-import from your downloads folder. SonicVault will build the cover system, the discovery rails, and the listening-first player on top of the same data model you already use.<div class="modal-actions" style="justify-content:center;margin-top:1rem"><button class="sec-action primary" onclick="switchView(\'upload\')">Import first track</button><button class="sec-action" onclick="startCoverDemo()">Preview cover styles</button>' + (deletedTracks.length ? '<button class="sec-action" onclick="openBin()">Recycle bin</button>' : '') + '</div></div></div></div>';
+    el.innerHTML = creatorHomeHTML() + '<div class="section-card"><div class="section-inner"><div class="empty-state"><strong>Start a song.</strong>Draft an idea in Projects or import a recording to get started.<div class="project-bar" style="justify-content:center">' + projectButton('Open Projects', 'switchView("projects")') + '</div><div class="modal-actions" style="justify-content:center;margin-top:1rem"><button class="sec-action primary" onclick="switchView(\'upload\')">Import first track</button><button class="sec-action" onclick="startCoverDemo()">Preview cover styles</button>' + (deletedTracks.length ? '<button class="sec-action" onclick="openBin()">Recycle bin</button>' : '') + '</div></div></div></div>';
     return;
   }
 
@@ -238,15 +238,9 @@ function renderLibraryHome() {
   var recentlyPlayed = getRecentlyPlayedTracks(4, getContinueTrack() ? continueTrack.id : '');
   var repeating = onRepeatTracks(4);
 
-  // The old home opened with a marketing hero, four stat tiles, a spotlight
-  // card, two side cards, a four-card snapshot grid, and nine rails before a
-  // single library track appeared. The stat tiles and snapshot grid restated
-  // the Insights page, and the Mood / Source / Discovery-tag rails were the
-  // mood, source, and tag filters under different names. What is left is a
-  // resume strip and three rails that are genuinely shortcuts, not restatements.
   el.innerHTML = ''
     + '<div class="library-home-stack">'
-    +   (_coverDemoActive ? '<div class="demo-banner"><span><strong>Cover demo.</strong> These tracks live in memory only and are never saved.</span><button class="sec-action" onclick="exitCoverDemo()">Exit demo</button></div>' : '')
+    +   (_coverDemoActive ? '<div class="demo-banner"><span><strong>Cover demo.</strong> Explore artwork and notes. No audio is included and changes are temporary.</span><button class="sec-action" onclick="exitCoverDemo()">Exit demo</button></div>' : '')
     +   '<div class="resume-strip" style="--hero-a:' + heroPalette.a + ';--hero-b:' + heroPalette.b + '">'
     +     buildCoverArt(continueTrack, 'md', true)
     +     '<div class="resume-copy">'
@@ -255,10 +249,12 @@ function renderLibraryHome() {
     +       '<div class="resume-meta">' + esc(continueTrack.genre || 'Other') + ' &middot; ' + esc(continueTrack.mood || 'Mood') + ' &middot; ' + fmtTime(continueTrack.duration || 0) + '</div>'
     +     '</div>'
     +     '<div class="resume-actions">'
-    +       resumeActions(continueTrack)
+    +       (_coverDemoActive ? demoCoverButton(continueTrack) : resumeActions(continueTrack))
+    +       projectButton('Workspace', 'openSongWorkspace(' + JSON.stringify(continueTrack.id) + ')')
     +       '<button class="sec-action resume-import" onclick="switchView(\'upload\')">Import</button>'
     +     '</div>'
     +   '</div>'
+    +   creatorHomeHTML()
     +   (!_coverDemoActive ? '<div id="discovery">' + discoveryHTML() + '</div>' : '')
     +   buildMomentCards()
     +   shelvesHTML([
@@ -271,4 +267,41 @@ function renderLibraryHome() {
         ])
     + '</div>';
   showChosenShelf();
+}
+
+function creatorWorkRow(item) {
+  var t = item.track, p = item.project;
+  var target = t ? 'openSongWorkspace(' + JSON.stringify(t.id) + ',' + JSON.stringify(item.tab) + ',' + JSON.stringify(p ? p.id : '') + ')'
+    : 'showSongProject(' + JSON.stringify(p.id) + ')';
+  return '<button type="button" class="creator-row" onclick="' + attr(target) + '">'
+    + (t ? buildCoverArt(t,'xs',false) : '<span class="creator-initial" aria-hidden="true">✎</span>')
+    + '<span><strong>' + esc((p || t).title || 'Untitled') + '</strong><small>' + esc(item.hint) + '</small></span>'
+    + '<span aria-hidden="true">→</span></button>';
+}
+
+function creatorHomeHTML() {
+  if (_routeState.mode !== 'app') return '';
+  var audience = publishingAllowed() && tracks.some(function(t) { return t.shared; });
+  var work = creatorWork(tracks,projectList(),audience && _shareListens.data,localDayKey(new Date()));
+  var names = { projects:'In progress', releases:'Upcoming releases', imports:'Recent imports', audience:'Listener interest' };
+  if (_coverDemoActive) {
+    names.imports = 'Explore a workspace';
+    work.imports = work.imports.slice(0,3);
+    work.imports.forEach(function(item) { item.hint = 'Review artwork and notes'; });
+  }
+  var groups = Object.keys(names).map(function(key) {
+    var items = work[key].slice(0,5);
+    if (!items.length) return '';
+    var expanded = document.getElementById('creator-' + key);
+    return '<div class="creator-group"><h3>' + names[key] + '</h3>' + creatorWorkRow(items[0])
+      + (items.length > 1 ? '<details id="creator-' + key + '"' + (expanded && expanded.open ? ' open' : '') + '><summary>' + (items.length - 1) + ' more</summary>'
+        + items.slice(1).map(creatorWorkRow).join('') + '</details>' : '') + '</div>';
+  }).join('');
+  var refresh = audience ? songAudienceButton() : '';
+  if (!groups && !refresh) return '';
+  var empty = _shareListens.data ? 'No public plays or hearts recorded this week.' : 'Check your shared songs for listener activity this week.';
+  return '<section class="creator-home"><div class="section-head"><h2 class="section-title">Continue working</h2>'
+    + '<div class="project-bar">' + refresh + projectButton('Projects','switchView("projects")') + '</div></div>'
+    + (groups ? '<div class="creator-grid">' + groups + '</div>' : '<p class="section-sub">' + empty + '</p>')
+    + '</section>';
 }

@@ -3,7 +3,8 @@
    load without touching this file. Bump VERSION only when the caching
    logic itself changes and old caches must be discarded. */
 var VERSION = 'v2';
-var SHELL_CACHE = 'sv-shell-' + VERSION;
+var SHELL_BUILD = '20261226g';
+var SHELL_CACHE = 'sv-shell-' + VERSION + '-' + SHELL_BUILD;
 var STATIC_CACHE = 'sv-static-' + VERSION;
 var AUDIO_CACHE = 'sv-audio-' + VERSION;
 var AUDIO_MAX_ENTRIES = 30;
@@ -53,15 +54,19 @@ var SHELL_ASSETS = [
   './js/data/takes.js',
   './js/data/continuity.js',
   './js/data/discovery.js',
+  './js/data/recap.js',
   './js/data/listening.js',
   './js/data/tidy.js',
   './js/data/costs.js',
+  './js/data/import-links.js',
   './js/data/projects.js',
   './js/data/song-lab.js',
   './js/data/ask.js',
   './js/data/release.js',
   './js/data/release-plan.js',
+  './js/data/workspace.js',
   './js/data/release-cover.js',
+  './js/features/tools.js',
   './js/features/store.js',
   './js/features/vault.js',
   './js/features/sync.js',
@@ -117,6 +122,7 @@ var SHELL_ASSETS = [
   './js/features/imports.js',
   './js/features/upload.js',
   './js/features/create.js',
+  './js/features/import-links.js',
   './js/features/projects.js',
   './js/features/song-lab.js',
   './js/features/ask.js',
@@ -125,6 +131,8 @@ var SHELL_ASSETS = [
   './js/features/restore-preview.js',
   './js/features/sign-in.js',
   './js/features/keyboard.js',
+  './js/features/workspace.js',
+  './js/features/listener.js',
   './js/boot.js',
   './assets/icons/sonicvault-mark.svg',
   './assets/icons/favicon-32.png',
@@ -138,7 +146,11 @@ var SHELL_ASSETS = [
 self.addEventListener('install', function(event) {
   event.waitUntil(
     caches.open(SHELL_CACHE).then(function(cache) {
-      return cache.addAll(SHELL_ASSETS);
+      // Use the exact page URLs so warm HTTP cache entries can be reused
+      // and tools that have never been opened also work offline.
+      return cache.addAll(SHELL_ASSETS.map(function(path) {
+        return /\.(?:js|css)$/.test(path) ? path + '?v=' + SHELL_BUILD : path;
+      }));
     }).then(function() { return self.skipWaiting(); })
   );
 });
@@ -286,9 +298,7 @@ function navigationStrategy(request, url) {
 // Cache-first for same-origin static files (icons, manifest).
 // Code and styles are requested with a ?v= token (index.html), so an exact
 // match is safe to serve cache-first: a new deploy changes the URL and misses.
-// SHELL_ASSETS precaches them without the token, though, so offline the exact
-// versioned URL is often absent -- fall back to any cached copy of the same
-// file rather than failing, or offline boot loads the page without its CSS.
+// Older open tabs can still fall back to the installed build offline.
 function sameOriginStrategy(request) {
   return caches.match(request).then(function(cached) {
     if (cached) return cached;

@@ -317,22 +317,22 @@ function buildTrackCard(track) {
     // buttons per card wrapped onto two rows and made every card read as a
     // control panel rather than a record.
     +         '<div class="track-actions">'
-    +           '<button class="action-btn primary" onclick="event.stopPropagation();playTrack(' + jsq(track.id) + ')">' + (isPlaying ? 'Pause' : 'Play') + '</button>'
+    +           (_coverDemoActive ? demoCoverButton(track) : '<button class="action-btn primary" onclick="event.stopPropagation();playTrack(' + jsq(track.id) + ')">' + (isPlaying ? 'Pause' : 'Play') + '</button>')
     +           '<button class="action-btn js-notes-btn" aria-expanded="' + (expanded ? 'true' : 'false') + '" aria-controls="notes-' + esc(track.id) + '" onclick="event.stopPropagation();toggleExpand(' + jsq(track.id) + ')">' + (expanded ? 'Hide notes' : 'Notes') + '</button>'
     +           '<div class="card-menu-wrap">'
     +             '<button class="icon-btn card-menu-btn" id="menubtn-' + esc(track.id) + '"'
     +               ' aria-haspopup="menu" aria-expanded="false"'
     +               ' aria-label="' + attr('More actions for ' + (track.title || 'this track')) + '"'
     +               ' onclick="toggleCardMenu(' + jsq(track.id) + ', event)">' + icon('more') + '</button>'
-    +             '<div class="card-menu" id="menu-' + esc(track.id) + '" role="menu" aria-label="Track actions">' + queueMenuItems(track)
+    +             '<div class="card-menu" id="menu-' + esc(track.id) + '" role="menu" aria-label="Track actions">' + workspaceMenuItem(track) + favoriteMenuItem(track) + queueMenuItems(track)
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();cycleTrackCover(' + jsq(track.id) + ')">Change cover</button>'
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openEditTrack(' + jsq(track.id) + ')">Edit details</button>'
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();addToSongProject(&quot;take&quot;,' + jsq(track.id) + ')">Add to project</button>' + releaseMenuItem(track)
-    +               (track.shared
+    +               (_coverDemoActive ? '' : (track.shared
                       ? '<button role="menuitem" class="is-shared" onclick="event.stopPropagation();closeAllCardMenus();unshareTrack(' + jsq(track.id) + ')">Revoke public link</button>'
                       : '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();shareTrack(' + jsq(track.id) + ')">Share&hellip;</button>')
     +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openStoryClip(' + jsq(track.id) + ')">Make a story clip</button>'
-    +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();startRadio(' + jsq(track.id) + ')">Start radio</button>' + compareMenuItem(track) + lyricsFileMenuItems(track)
+    +               '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();startRadio(' + jsq(track.id) + ')">Start radio</button>' + compareMenuItem(track)) + lyricsFileMenuItems(track)
     +               '<button role="menuitem" class="is-danger" onclick="event.stopPropagation();closeAllCardMenus();deleteTrack(' + jsq(track.id) + ')">Move to recycle bin</button>'
     +             '</div>'
     +           '</div>'
@@ -352,6 +352,7 @@ function buildTrackCard(track) {
 // underlying data changed.
 function renderTracks() {
   renderLibraryHome();
+  if (window._activeView === 'workspace') renderSongWorkspace();
   renderTrackList();
 }
 
@@ -385,17 +386,19 @@ function renderTrackList() {
 
   var el = document.getElementById('track-list');
   if (!el) return;
-  // An empty vault has nothing to search or filter: the welcome card above is
-  // the whole page until the first track lands, not a search box over
-  // "No tracks match this shelf".
+  // Home has its own welcome card. Quick search needs its own empty state
+  // and a way back even when the last result was moved to the recycle bin.
   var vaultEmpty = !tracks.length && !window.svBootPending;
+  var hideShelf = vaultEmpty && window._activeView !== 'search';
   var panel = document.getElementById('browse-panel');
-  if (panel) panel.hidden = vaultEmpty;
-  el.hidden = vaultEmpty;
+  if (panel) panel.hidden = hideShelf;
+  el.hidden = hideShelf;
   if (!filtered.length) {
     _shelfRendered = 0;
     _shelfTracks = [];
-    el.innerHTML = (!tracks.length && window.svBootPending)
+    el.innerHTML = vaultEmpty
+      ? '<div class="empty-state"><strong>Your library is empty.</strong><button class="sec-action" onclick="switchView(&quot;upload&quot;)">Import music</button></div>'
+      : (!tracks.length && window.svBootPending)
       ? '<div class="skel skel-card"></div><div class="skel skel-card"></div>'
       : '<div class="empty-state"><strong>No tracks match this shelf.</strong>Try another mood, clear the prompt tag, or widen the search terms.</div>';
     return;
@@ -448,8 +451,8 @@ function buildTrackRow(track, index) {
     + '<div class="track-row-wrap' + (expanded ? ' expanded' : '') + '" id="card-' + esc(track.id) + '" data-index="' + index + '">'
     + '<div class="track-row' + (isCurrent ? ' current' : '') + '"'
     +   (isCurrent ? ' aria-current="true"' : '')
-    +   ' role="button" tabindex="0" aria-label="' + attr('Play ' + (track.title || 'track')) + '"'
-    +   ' onclick="playTrack(' + jsq(track.id) + ')">'
+    +   ' role="button" tabindex="0" aria-label="' + attr((_coverDemoActive ? 'Toggle notes for ' : 'Play ') + (track.title || 'track')) + '"'
+    +   ' onclick="' + (_coverDemoActive ? 'toggleExpand' : 'playTrack') + '(' + jsq(track.id) + ')">'
     +   '<div class="row-index" aria-hidden="true">' + (isCurrent ? eqBars() : (index + 1)) + '</div>'
     +   buildCoverArt(track, 'xs', false)
     +   '<div class="row-main">'
@@ -468,17 +471,17 @@ function buildTrackRow(track, index) {
     +         ' aria-haspopup="menu" aria-expanded="false"'
     +         ' aria-label="' + attr('More actions for ' + (track.title || 'this track')) + '"'
     +         ' onclick="toggleCardMenu(' + jsq(track.id) + ', event)">' + icon('more') + '</button>'
-    +       '<div class="card-menu" id="menu-' + esc(track.id) + '" role="menu" aria-label="Track actions">' + queueMenuItems(track)
+    +       '<div class="card-menu" id="menu-' + esc(track.id) + '" role="menu" aria-label="Track actions">' + workspaceMenuItem(track) + favoriteMenuItem(track) + queueMenuItems(track)
     // On a phone the row has no room for the Notes button, so it moves in here.
     +         '<button role="menuitem" class="menu-notes" onclick="event.stopPropagation();closeAllCardMenus();toggleExpand(' + jsq(track.id) + ')">Notes</button>'
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();cycleTrackCover(' + jsq(track.id) + ')">Change cover</button>'
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openEditTrack(' + jsq(track.id) + ')">Edit details</button>'
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();addToSongProject(&quot;take&quot;,' + jsq(track.id) + ')">Add to project</button>' + releaseMenuItem(track)
-    +         (track.shared
+    +         (_coverDemoActive ? '' : (track.shared
                 ? '<button role="menuitem" class="is-shared" onclick="event.stopPropagation();closeAllCardMenus();unshareTrack(' + jsq(track.id) + ')">Revoke public link</button>'
                 : '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();shareTrack(' + jsq(track.id) + ')">Share&hellip;</button>')
     +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();openStoryClip(' + jsq(track.id) + ')">Make a story clip</button>'
-    +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();startRadio(' + jsq(track.id) + ')">Start radio</button>' + compareMenuItem(track) + lyricsFileMenuItems(track)
+    +         '<button role="menuitem" onclick="event.stopPropagation();closeAllCardMenus();startRadio(' + jsq(track.id) + ')">Start radio</button>' + compareMenuItem(track)) + lyricsFileMenuItems(track)
     +         '<button role="menuitem" class="is-danger" onclick="event.stopPropagation();closeAllCardMenus();deleteTrack(' + jsq(track.id) + ')">Move to recycle bin</button>'
     +       '</div>'
     +     '</div>'

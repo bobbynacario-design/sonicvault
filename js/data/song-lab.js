@@ -153,14 +153,22 @@ function songLabFromDraft(songLyrics, draft) {
   return songCameFromDraft(songLyrics, draft.lyrics) || (!!draft.sung && songCameFromDraft(songLyrics, draft.sung));
 }
 
+// An explicit link survives later corrections to the recording's words.
+function recordingMatchesLab(track,draft) {
+  if (!track || !draft) return false;
+  var link = track.importLink;
+  if (link) return link.status === 'linked' && !!link.labId && link.labId === draft.id;
+  return songLabFromDraft(track.lyrics,draft);
+}
+
 // The song a draft became, once it is in the vault: a track whose words
 // came from the draft (Suno writes the sheet it sang into the MP3, and the
 // watcher reads it from there). Null for one not made yet, or made with
 // the words largely changed.
 function songLabMadeAs(draft, list) {
-  return (list || []).filter(function(track) {
-    return songLabFromDraft(track && track.lyrics, draft);
-  })[0] || null;
+  var songs = list || [];
+  return songs.find(function(track) { return track && track.importLink && recordingMatchesLab(track,draft); })
+    || songs.find(function(track) { return recordingMatchesLab(track,draft); }) || null;
 }
 
 // Pronunciation fixes for Suno, which sings by spelling and gets some

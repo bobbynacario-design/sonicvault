@@ -70,4 +70,4 @@ function topUpRadio() {
   if (typeof updateExpandedPlayer === 'function') updateExpandedPlayer();
 }
 
-_audio.addEventListener('loadstart', topUpRadio);
+onPlayerEvent('loadstart', topUpRadio);

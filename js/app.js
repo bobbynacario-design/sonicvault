@@ -35,9 +35,7 @@ let _privateSyncStarted = false;
 // wire — telling the owner their music is gone.
 window.svBootPending = true;
 function settleBoot() {
-  if (!window.svBootPending) return;
   window.svBootPending = false;
-  if (window.refreshAll) window.refreshAll();
 }
 
 // A signed-in account the rules refuse is not the vault's owner. The sign-in
@@ -246,47 +244,56 @@ async function fbLoadPublicRoute(kind, id, live) {
 }
 
 async function fbLoadAll() {
+  var owner = window.fbOwnerUser;
   try {
     setSyncStatus('syncing', 'Syncing');
-    var keys = ['playlists', 'settings', 'projects'];
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i];
-      if (window.svHasPendingWrite && window.svHasPendingWrite(k)) continue;
+    // These documents are independent. Keep the local-write guard on both
+    // sides of each read, including when another device has just synced.
+    await Promise.all(['playlists', 'settings', 'projects'].map(async function(k) {
+      if (window.svHasPendingWrite && window.svHasPendingWrite(k)) return;
       var snap = await getDoc(doc(db, USER_PATH, k));
-      // An edit may have been queued while the server read was in flight.
-      if (!snap.exists() || (window.svHasPendingWrite && window.svHasPendingWrite(k))) continue;
-      var val = JSON.parse(snap.data().value);
-      if (k === 'playlists') window.applyVaultPlaylists(Array.isArray(val) ? val : []);
-      if (k === 'settings') window.appSettings = val || {};
-      if (k === 'projects') {
-        if (!window.validSongProjects(val)) continue;
-        window.songProjects = val;
-      }
-      localStorage.setItem('sv_' + k, JSON.stringify(val));
-    }
+      if (owner === window.fbOwnerUser) applyVaultDocument(k, snap);
+    }));
+    if (owner !== window.fbOwnerUser) return;
     // The vault's settings are known now (or this device's unsaved copy
     // stands), so the AI worker settings can be compared against them.
     window.svVaultSettingsLoaded = true;
-    var tracksResult = await loadTracksFromServer();
+    var tracksResult = await loadTracksFromServer(owner);
+    if (owner !== window.fbOwnerUser) return;
     if (window.svApplyRemoteTracks) window.svApplyRemoteTracks(tracksResult.list);
     setSyncStatus('ok', 'Synced');
     settleBoot();
     if (window.refreshAll) window.refreshAll();
   } catch (e) {
+    if (owner !== window.fbOwnerUser) return;
     setSyncStatus('error', e && e.code === 'permission-denied' ? 'Permission denied' : 'Local only');
     console.error('fbLoadAll error:', e && e.code, e);
     settleBoot();
+    if (window.refreshAll) window.refreshAll();
     reportDenied(e);
   }
 }
 
+function applyVaultDocument(k, snap) {
+  if (!snap.exists() || (window.svHasPendingWrite && window.svHasPendingWrite(k))) return false;
+  var val = JSON.parse(snap.data().value);
+  if (k === 'playlists') window.applyVaultPlaylists(Array.isArray(val) ? val : []);
+  if (k === 'settings') window.appSettings = val || {};
+  if (k === 'projects') {
+    if (!window.validSongProjects(val)) return false;
+    window.songProjects = val;
+  }
+  localStorage.setItem('sv_' + k, JSON.stringify(val));
+  return true;
+}
+
 // On read failure fbLoadAll keeps the local cache. Never apply the old
 // rollback copy as current data when the server is unavailable.
-async function loadTracksFromServer() {
+async function loadTracksFromServer(owner) {
   var snap = await migrateTracksToCollection() || await getDocsFromServer(collection(db, TRACKS_PATH));
   var list = [];
   snap.forEach(function(d) { list.push(d.data()); });
-  subscribeTracks();
+  if (owner === window.fbOwnerUser) subscribeTracks();
   return { list: list };
 }
 
@@ -313,18 +320,7 @@ function startPrivateSync() {
   }, function(e) { console.warn('Playback sync unavailable', e); }));
   ['playlists', 'settings', 'projects'].forEach(function(k) {
     var unsub = onSnapshot(doc(db, USER_PATH, k), function(snap) {
-      if (!snap.exists()) return;
-      // A local write for this key is still unconfirmed. Applying the server
-      // copy here would wipe it from the UI while it sat in the retry queue.
-      if (window.svHasPendingWrite && window.svHasPendingWrite(k)) return;
-      var val = JSON.parse(snap.data().value);
-      if (k === 'playlists') window.applyVaultPlaylists(Array.isArray(val) ? val : []);
-      if (k === 'settings') window.appSettings = val || {};
-      if (k === 'projects') {
-        if (!window.validSongProjects(val)) return;
-        window.songProjects = val;
-      }
-      localStorage.setItem('sv_' + k, JSON.stringify(val));
+      if (!applyVaultDocument(k, snap)) return;
       setSyncStatus('ok', 'Synced');
       if (window.refreshAll) window.refreshAll();
     }, function(err) {
@@ -414,6 +410,7 @@ onAuthStateChanged(auth, function(user) {
   var ownerCandidate = !!(user && user.email);
   if (window.fbOwnerUser && (!ownerCandidate || window.fbOwnerUser.uid !== user.uid)) window.resetImportSession();
   if (window.resetSyncSession && (!ownerCandidate || window.fbOwnerUser?.uid !== user.uid)) window.resetSyncSession();
+  if (window.resetSongWorkspace && window.fbOwnerUser && (!ownerCandidate || window.fbOwnerUser.uid !== user.uid)) window.resetSongWorkspace();
   window.fbOwnerUser = ownerCandidate ? { email:user.email, uid:user.uid || '' } : null;
   if (window.resetOfflineStorage) window.resetOfflineStorage();
   if (window.resetMaintenance) window.resetMaintenance();

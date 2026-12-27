@@ -39,13 +39,31 @@ function vaultCoverFiles(list) {
   return Array.from(files.values());
 }
 
-function cloudAudioUsage(list) {
+// The backup index contains recordings and instrumentals. Storage estimates
+// also account for the separate audio files of saved karaoke takes.
+function cloudAudioFiles(list) {
+  var files = new Map();
+  function include(url, bytes) {
+    if (!/^https?:\/\/res\.cloudinary\.com\//i.test(url)) return;
+    files.set(url, Math.max(files.get(url) || 0, bytes));
+  }
+  vaultAudioFiles(list).forEach(function(file) { include(file.url, file.bytes); });
+  list.forEach(function(track) {
+    if (Array.isArray(track.takes)) track.takes.forEach(function(take) {
+      if (take) include(take.url, 0);
+    });
+  });
+  return files;
+}
+
+function cloudAudioUsage(list, exclude) {
+  var skip = exclude && cloudAudioFiles(exclude);
   var result = { bytes:0, unknown:0, files:0 };
-  vaultAudioFiles(list).forEach(function(file) {
-    if (!/^https?:\/\/res\.cloudinary\.com\//i.test(file.url)) return;
+  cloudAudioFiles(list).forEach(function(bytes, url) {
+    if (skip && skip.has(url)) return;
     result.files++;
-    result.bytes += file.bytes;
-    if (!file.bytes) result.unknown++;
+    result.bytes += bytes;
+    if (!bytes) result.unknown++;
   });
   return result;
 }
@@ -167,7 +185,7 @@ async function readVaultZipMetadata(file, options) {
   // ZIPs made by a page from before covers were bundled hold only the audio.
   if (count !== files.length + 2) files = files.concat(vaultCoverFiles(data.tracks));
   if (count !== files.length + 2 || data.tracks.some(function(t) { return !vaultAudioSource(t); })) throw bad;
-  var paths = new Set(), entries = [];
+  var paths = new Set(), entries = [], recordings = [];
   for (var i = 0; i < files.length; i++) {
     var item = await entry();
     if (!(files[i].cover ? /^covers\/[^/\\]+$/ : /^audio\/[^/\\]+$/).test(item.name) || paths.has(item.name)) throw bad;
@@ -184,9 +202,15 @@ async function readVaultZipMetadata(file, options) {
       throw Object.assign(Error('Damaged ' + (files[i].cover ? 'cover' : 'audio file') + ' in the ZIP. Select another backup or extract vault.json to review the original links.'), {code:'invalid-backup'});
     }
     entries.push({path:item.name,bytes:item.blob.size,uses:files[i].uses});
+    // Blob slices reference the original ZIP without copying its audio into RAM.
+    if (options.onRecordings && !files[i].cover) {
+      recordings.push({url:files[i].url, name:item.name.slice(6), blob:item.blob, uses:files[i].uses});
+    }
   }
   checkStop();
   var index = await json('audio-index.json');
   if (offset !== start || directory !== file.size - 22 || !sameBackupValue(index,entries)) throw bad;
+  checkStop();
+  if (options.onRecordings) options.onRecordings(recordings);
   return data;
 }

@@ -1,4 +1,4 @@
-// Vault export and restore, and the M3U export buttons on the Import page.
+// Vault export and restore, and the M3U export buttons in Settings.
 
 function buildVaultBackup() {
   return {
@@ -75,6 +75,7 @@ function applyBackup(data) {
 }
 
 function renderBackupPanel() {
+  if (typeof renderCloudStorage === 'function') renderCloudStorage();
   if (typeof refreshRestoreActions === 'function') refreshRestoreActions();
   if (typeof renderVaultZip === 'function') renderVaultZip();
   var summary = document.getElementById('backup-summary');

@@ -6,8 +6,25 @@ function publishingAllowed() {
   return window.fbOwnerUser && !_coverDemoActive && _routeState.mode === 'app';
 }
 
-function resetPublishing() {
+function renderPublishingPage(entering) {
+  var stats = document.getElementById('publishing-stats');
+  var allowed = publishingAllowed() && !!window.fbListShares;
+  document.getElementById('publishing-toggle').hidden = !allowed;
+  document.getElementById('publishing-note').textContent = allowed
+    ? 'Artist pages, public links and audience activity'
+    : 'Sign in as the vault owner to manage artist pages, public links and audience activity.';
+  if (!allowed) { resetPublishing(); return; }
+  stats.innerHTML = foldHTML('shares','Your share links','<div id="share-listens"></div>');
+  // A sync redraw must never close an editor or refetch the inventory.
+  if (entering && !_publishing) togglePublishing();
+  renderShareListens();
+}
+
+function resetPublishing(keepStats) {
   _publishing = null;
+  var stats = document.getElementById('publishing-stats');
+  if (stats && !keepStats) stats.innerHTML = '';
+  document.getElementById('publishing-toggle').textContent = 'Manage publishing';
   var panel = document.getElementById('publishing-panel');
   panel.hidden = true;
   document.getElementById('publishing-toggle').setAttribute('aria-expanded','false');
@@ -21,12 +38,13 @@ async function togglePublishing() {
   if (_publishing) {
     if (_publishing.ready && _publishing.busy) return;
     if (!document.getElementById('artist-editor').hidden && !confirm('Discard the artist page edits?')) return;
-    resetPublishing();
+    resetPublishing(publishingAllowed());
     return;
   }
   if (!publishingAllowed() || !window.fbListShares) { showToast('Sign in to manage live public links'); return; }
   var panel = document.getElementById('publishing-panel');
   panel.hidden = false;
+  document.getElementById('publishing-toggle').textContent = 'Hide controls';
   document.getElementById('publishing-toggle').setAttribute('aria-expanded','true');
   _publishing = { rows:[], filter:'', query:'', artist:'', week:true, sort:'plays' };
   loadShareListens();
@@ -110,7 +128,7 @@ async function revokePublishingLink(i) {
     }
     renderPublishingLinks();
     renderPublishingAudience();
-    renderInsights();
+    renderShareListens();
     showToast('Public link revoked');
   } finally { state.busy = false; }
 }
@@ -242,7 +260,7 @@ function renderPublicArtistPage(artist) {
     + (first && first.id === artist.featured ? '<div class="public-facts">Featured · ' + esc(first.title) + '</div>' : '')
     + '<div class="public-actions">' + (first ? publicPlayButton(current < 0 ? 'Play songs' : _isPlaying ? 'Pause' : 'Resume', current < 0 ? 'playArtistSong(0)' : 'togglePlayback()') : '')
     + (current >= 0 ? lovedButtonHTML(songs[current].id) : '') + followButtonHTML()
-    + '<button class="sec-action" onclick="shareArtistPage()">Share page</button>' + publicOwnerAction('insights') + '</div></div></section>'
+    + '<button class="sec-action" onclick="shareArtistPage()">Share page</button>' + publicOwnerAction('publishing') + '</div></div></section>'
     + (songs.length ? '<section class="public-section"><h2 class="public-section-title">Songs</h2><div class="public-track-list">' + songs.map(function(t,i) {
       return '<div class="pub-row"><button class="artist-song" onclick="playArtistSong(' + i + ')">' + buildCoverArt(t,'xs',false)
         + '<span>' + (i === current && _isPlaying ? 'Pause' : 'Play') + ' · ' + esc(t.title) + '</span></button>'

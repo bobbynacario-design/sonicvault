@@ -30,7 +30,7 @@ function player(store={},online=true) {
   const v = {playableSession,resumeSecond,tracks,writes,starts,events,store,now:1000,
     Date:{now:()=>v.now},_currentTrack:tracks[0],_isPlaying:true,_coverDemoActive:false,
     _routeState:{mode:'app'},_activeView:'library',fbOwnerUser:{uid:'owner'},
-    _audio:{readyState:1,currentTime:62,duration:120,addEventListener:listen},
+    onPlayerEvent:listen,_audio:{readyState:1,currentTime:62,duration:120,addEventListener:listen},
     document:{addEventListener:listen},addEventListener:listen,navigator:{onLine:online},
     localStorage:{setItem:(k,x)=>store[k]=x,removeItem:k=>delete store[k]},
     load:(k,d)=>JSON.parse(store['sv_'+k] || 'null') || d,

@@ -10,7 +10,6 @@
 
 var SLEEP_STEPS = ['off', 15, 30, 45, 60, 'track'];
 var SLEEP_FADE_MS = 8000;
-var TRANSITION_FADE_S = 4;
 var TRANSITION_FADE_IN_MS = 1500;
 var PRELOAD_BEFORE_END_S = 25;
 
@@ -18,9 +17,6 @@ var _sleep = { mode:'off', endsAt:0 };
 var _sleepTicker = null;
 var _rampTimer = null;
 var _rampPurpose = '';
-var _tailFading = false;
-var _preloadAudio = null;
-var _preloadedId = '';
 
 // ─── Volume ramps ────────────────────────────────────────────────────────────
 
@@ -47,21 +43,15 @@ function rampVolume(to, ms, purpose, done) {
 
 // A new song, or playing again after a fade, comes back up to the
 // listener's level instead of staying where a fade left it.
-_audio.addEventListener('playing', function() {
-  if (_rampPurpose === 'sleep') return;
-  _tailFading = false;
+onPlayerEvent('playing', function() {
+  if (_rampPurpose === 'sleep' || _overlap) return;
   var level = playbackVolume();
   if (_audio.volume < level - 0.01) rampVolume(level, TRANSITION_FADE_IN_MS, 'in');
   else if (!_rampTimer && _audio.volume > level + 0.01) setElementVolume(level);
 });
 
-// A fade on the old song must not carry on into the next one, and each song
-// starts at its own level -- unless it is fading in after the last one
-// faded out, which 'playing' above takes care of.
-_audio.addEventListener('loadstart', function() {
-  var tail = _rampPurpose === 'tail' || _tailFading;
-  if (_rampPurpose === 'tail') cancelVolumeRamp();
-  if (!tail && _rampPurpose !== 'sleep') setElementVolume(playbackVolume());
+onPlayerEvent('loadstart', function() {
+  if (_rampPurpose !== 'sleep' && !_overlap) setElementVolume(playbackVolume());
 });
 
 function setElementVolume(value) {
@@ -116,7 +106,7 @@ function toggleEvenVolume() {
 // Brings a playing song to its level now, gently: after the switch, or
 // when its loudness has just been measured.
 function applyPlaybackLevel() {
-  if (_rampPurpose === 'sleep' || _rampPurpose === 'tail') return;
+  if (_rampPurpose === 'sleep' || _overlap) return;
   if (_isPlaying) rampVolume(playbackVolume(), 600, 'level');
   else setElementVolume(playbackVolume());
 }
@@ -139,6 +129,7 @@ function updateLevelButton() {
 // ─── Sleep timer ─────────────────────────────────────────────────────────────
 
 function cycleSleepTimer() {
+  cancelTransition();
   var idx = SLEEP_STEPS.indexOf(_sleep.mode === 'minutes' ? _sleep.minutes : _sleep.mode);
   var next = SLEEP_STEPS[(idx + 1) % SLEEP_STEPS.length];
   clearInterval(_sleepTicker);
@@ -177,6 +168,7 @@ function sleepTick() {
 
 // Time up: down to silence, pause, and the level put back for next time.
 function fadeOutAndPause() {
+  cancelTransition();
   if (!_isPlaying) { updateSleepButton(); return; }
   rampVolume(0, SLEEP_FADE_MS, 'sleep', function() {
     if (_isPlaying) togglePlayback();
@@ -209,58 +201,164 @@ function updateSleepButton() {
   btn.setAttribute('aria-label', title);
 }
 
-// ─── Smooth transitions ──────────────────────────────────────────────────────
+// The active audio element owns the player's permanent event listeners.
+// A prepared element can become the player without loading its URL twice.
+// Retired elements never advance the queue or write playback checkpoints.
+var _prepared = null;
+var _overlap = null;
 
-function smoothTransitionsOn() {
-  return _playerPrefs.smooth === true;
+function transitionMode() {
+  var mode = _playerPrefs.transition || (_playerPrefs.smooth ? '4' : 'off');
+  if (!['gapless','2','4','8'].includes(mode)) return 'off';
+  return volumeControllable() ? mode : 'gapless';
 }
 
-function toggleSmoothTransitions() {
-  _playerPrefs.smooth = !smoothTransitionsOn();
+function setTransitionMode(mode) {
+  cancelTransition();
+  _playerPrefs.transition = mode;
   savePlayerPrefs();
-  updateSmoothButton();
-  showToast(smoothTransitionsOn() ? 'Songs fade into each other' : 'Fades between songs off');
+  renderPlaybackExtras();
+  smoothTransitionTick();
 }
 
-function updateSmoothButton() {
-  var btn = document.getElementById('xp-smooth-btn');
-  if (!btn) return;
-  var on = smoothTransitionsOn();
-  btn.classList.toggle('mode-on', on);
-  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  btn.title = on ? 'Fade between songs: on' : 'Fade between songs: off';
+function releasePlayerAudio(audio) {
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
 }
 
-// Warm the next song a little before the end: the service worker caches the
-// whole file on first fetch, so the switch then plays from cache.
-function preloadNextTrack() {
-  var next = getNextTrack();
-  if (!next || !next.audioURL || next.id === _preloadedId || (_currentTrack && next.id === _currentTrack.id)) return;
-  _preloadedId = next.id;
-  if (!_preloadAudio) {
-    _preloadAudio = new Audio();
-    _preloadAudio.preload = 'auto';
-    _preloadAudio.muted = true;
-  }
-  _preloadAudio.src = next.audioURL;
-  try { _preloadAudio.load(); } catch (e) {}
+function discardPrepared() {
+  if (_prepared) releasePlayerAudio(_prepared.audio);
+  _prepared = null;
 }
 
-// From timeupdate in player.js. The last seconds of a song fade down when
-// another follows; the next one fades in from 'playing' above.
+function finishOverlap() {
+  if (!_overlap) return;
+  clearInterval(_overlap.timer);
+  releasePlayerAudio(_overlap.outgoing);
+  _overlap = null;
+  if (_rampPurpose !== 'sleep') setElementVolume(playbackVolume());
+}
+
+function cancelTransition() {
+  discardPrepared();
+  finishOverlap();
+}
+
+function readyForTransition() {
+  return transitionMode() !== 'off' && _repeatMode !== 'one' && _sleep.mode !== 'track'
+    && _rampPurpose !== 'sleep' && !_overlap && _currentTrack;
+}
+
+function samePrepared(item,track) {
+  return item && track && item.id === track.id && item.src === (track.audioURL || track.audioData);
+}
+
+function prepareNext(track) {
+  if (samePrepared(_prepared,track)) return;
+  discardPrepared();
+  var src = track && (track.audioURL || track.audioData);
+  if (!src || track.id === _currentTrack.id) return;
+  var audio = new Audio();
+  _prepared = {audio:audio,id:track.id,src:src};
+  audio.preload = 'auto';
+  audio.src = src;
+  audio.load();
+}
+
+// Promote only the actual next song. A user queue edit can land while
+// play() is pending, and mobile browsers can reject a second audio element.
 function smoothTransitionTick() {
-  if (!smoothTransitionsOn() || !_audio.duration || !_isPlaying) return;
-  var left = _audio.duration - _audio.currentTime;
-  if (left <= PRELOAD_BEFORE_END_S) preloadNextTrack();
-  if (_tailFading || _repeatMode === 'one' || _sleep.mode === 'track' || _rampPurpose === 'sleep') return;
-  if (left <= TRANSITION_FADE_S && left > 0.2 && getNextTrack()) {
-    _tailFading = true;
-    rampVolume(0, left * 1000 / (_audio.playbackRate || 1), 'tail');
+  if (!_isPlaying || !_audio.duration || _audio.paused || !readyForTransition()) return;
+  var left = (_audio.duration - _audio.currentTime) / (_audio.playbackRate || 1);
+  if (left > PRELOAD_BEFORE_END_S) return;
+  var next = getNextTrack();
+  prepareNext(next);
+  var item = _prepared, seconds = Number(transitionMode()) || 0;
+  if (!item || item.pending || item.failed || !seconds || left > seconds || left <= .12
+      || item.audio.readyState < 3 || _audio.currentTime < 1) return;
+  item.pending = true;
+  item.audio.volume = 0;
+  item.audio.playbackRate = _playbackRate;
+  item.audio.play().then(function() {
+    if (item !== _prepared) return;
+    var remaining = (_audio.duration - _audio.currentTime) / (_audio.playbackRate || 1);
+    if (!readyForTransition() || !_isPlaying || _audio.paused || !samePrepared(item,getNextTrack())
+        || remaining > seconds || remaining <= 0) { discardPrepared(); return; }
+    startPlayback(item.id,_playQueueIds,_playQueueLabel,null,true,remaining);
+  },function() {
+    if (item === _prepared) item.failed = true;
+  });
+}
+
+function usePlayerSource(track,autoAdvance,overlapSeconds) {
+  finishOverlap();
+  if (_rampPurpose !== 'sleep') cancelVolumeRamp();
+  var item = _prepared;
+  if (!autoAdvance || !readyForTransition() || !samePrepared(item,track) || item.failed ||
+      item.audio.readyState < 2 || (item.pending && !overlapSeconds)) {
+    discardPrepared();
+    _audio.src = track.audioURL || track.audioData;
+    return;
   }
+  _prepared = null;
+  var outgoing = _audio;
+  activatePlayerAudio(item.audio);
+  document.getElementById('np-total').textContent = fmtTime(_audio.duration || track.duration || 0);
+  topUpRadio();
+  if (!overlapSeconds) {
+    // Some browsers only allow playback on the element first played by
+    // a gesture. Keep it available until the new element starts.
+    setElementVolume(playbackVolume());
+    return outgoing;
+  }
+  var start = Date.now(), from = outgoing.volume, to = playbackVolume();
+  _overlap = { outgoing:outgoing, timer:setInterval(function() {
+    var fraction = Math.min(1,(Date.now() - start) / (overlapSeconds * 1000));
+    if (fraction >= 1 || outgoing.ended) { finishOverlap(); return; }
+    outgoing.volume = from * (1 - fraction);
+    setElementVolume(to * fraction);
+  },35) };
+  // The prepared element emitted these events before becoming active.
+  stopTakePreview();
+  savePlaybackPosition(true);
+}
+
+onPlayerEvent('pause',function() {
+  if (_audio.paused) {
+    finishOverlap();
+    if (_prepared && _prepared.pending) discardPrepared();
+  }
+});
+onPlayerEvent('seeking',cancelTransition);
+
+function playSelectedSource(track,previous) {
+  var source = _audio;
+  return source.play().then(function() {
+    if (previous) releasePlayerAudio(previous);
+  },function(e) {
+    if (previous && e.name !== 'AbortError' && source === _audio && _currentTrack === track) {
+      activatePlayerAudio(previous);
+      releasePlayerAudio(source);
+      _audio.src = track.audioURL || track.audioData;
+      applyPlaybackRate();
+      return playSelectedSource(track,null);
+    }
+    if (previous) releasePlayerAudio(previous);
+    if (source !== _audio || _currentTrack !== track || e.name === 'AbortError') return;
+    _isPlaying = false;
+    updateNowPlaying();
+    console.error('Playback error:', e);
+    showToast('Playback failed in this browser');
+  });
 }
 
 function renderPlaybackExtras() {
   updateSleepButton();
-  updateSmoothButton();
+  var picker = document.getElementById('xp-transition');
+  if (picker) {
+    picker.value = transitionMode();
+    Array.from(picker.options).forEach(function(option) { option.disabled = Number(option.value) > 0 && !volumeControllable(); });
+  }
   updateLevelButton();
 }

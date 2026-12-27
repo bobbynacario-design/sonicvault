@@ -3070,9 +3070,7 @@ body.light #sv-toast{background:rgba(255,255,255,.96);color:#171414}
   .hero-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .snapshot-grid{grid-template-columns:1fr 1fr}
   .search-shell{grid-template-columns:1fr}
-  /* Import has its own tab and "clear" lives in the summary row; the sort
-     chips scroll sideways instead of wrapping onto a second line. */
-  .browse-panel .section-head .section-action-row{display:none}
+  /* Keep the library actions visible above the horizontally scrolling sort row. */
   #sort-filter{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -1rem;padding:0 1rem}
   #sort-filter::-webkit-scrollbar{display:none}
   #sort-filter .filter-chip{flex:none}
@@ -3304,7 +3302,7 @@ body.light #sv-toast{background:rgba(255,255,255,.96);color:#171414}
 
 /* Compare takes (js/features/compare.js). */
 .compare-modal{max-width:760px}
-.compare-takes{display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:.7rem;margin-top:1.1rem}
+.compare-takes{max-height:44vh;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:.7rem;margin-top:1.1rem}
 .compare-take{display:grid;gap:.5rem;justify-items:start;padding:.5rem;border-radius:18px;background:var(--surface);transition:background .16s ease, box-shadow .16s ease}
 .compare-take.active{background:var(--accent-dynamic-soft);box-shadow:inset 0 0 0 2px var(--accent-dynamic)}
 .compare-pick{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.75rem;row-gap:.15rem;align-items:center;width:100%;padding:.45rem;border:none;border-radius:14px;background:none;color:var(--text);text-align:left;font-family:var(--sans);cursor:pointer}
@@ -4705,4 +4703,181 @@ body.light .release-plan,body.light .release-page{color-scheme:light}
 }
 @media (max-width:379px){
   .discover-head:first-child .filter-chip{padding-right:.5rem;padding-left:.5rem}
+}
+
+/* Vault shortcuts stay separate from the five primary tabs. */
+.vault-tools{display:flex;gap:.25rem}
+body.public-route .vault-tools,.vault-tools span,.vault-tools kbd{display:none}
+.vault-tools .active{color:var(--accent-dynamic);background:var(--accent-dynamic-soft)}
+.tool-heading,.browse-panel .section-head,#section-projects .section-head{align-items:center}
+.tool-heading .section-action-row,.browse-panel .section-action-row{width:auto}
+.tool-heading .section-title,#section-projects .section-title{margin:0}
+.section-switch{
+  display:flex;gap:1.5rem;border-bottom:1px solid var(--rim2);
+  margin:0 0 1.6rem;max-width:100%;
+}
+.section-switch button{
+  min-height:44px;padding:.5rem .1rem .8rem;
+  color:var(--muted);font:600 15px var(--sans);cursor:pointer;
+  border-bottom:2px solid transparent;margin-bottom:-1px;
+}
+.section-switch button:hover,.section-switch button[aria-pressed="true"]{color:var(--text)}
+.section-switch button[aria-pressed="true"]{border-color:var(--accent-dynamic)}
+.manage-tools{margin-bottom:1.5rem}
+#page-settings{max-width:1050px}
+#page-settings .section-switch{margin-top:.3rem}
+#page-settings [hidden],#page-create .page-stack[hidden],#search-done[hidden],
+#publishing-toggle[hidden],#manage-demo[hidden]{display:none}
+#browse-panel{scroll-margin-top:calc(var(--sync-banner-h) + 84px)}
+#page-library.searching #ask-card,#page-library.searching #library-home{display:none}
+#page-library.searching .page-stack{gap:.6rem}
+#page-library.searching #track-list{margin-top:0}
+#page-library.searching .browse-panel .section-inner{padding-bottom:0}
+#page-library.searching .section-head{margin-bottom:.7rem}
+#search-done{color:var(--accent-dynamic)}
+#search-input{appearance:none}
+#search-input::-webkit-search-cancel-button{cursor:pointer}
+#section-projects .sec-action .ic{width:16px;height:16px;vertical-align:middle}
+@media(min-width:1001px){
+  .nav-left{flex:none}
+  .vault-tools{grid-column:1 / -1;flex-direction:column;padding-top:1rem;margin:0 -.35rem}
+  .vault-tools .theme-toggle{justify-content:flex-start;width:100%;padding:0 .8rem;gap:.75rem;font:500 14px var(--sans)}
+  .vault-tools span,.vault-tools kbd{display:inline}
+  .vault-tools kbd{margin-left:auto;border:1px solid var(--rim2);border-radius:5px;padding:.1rem .4rem;font:12px var(--mono)}
+  .nav-right .nav-tools{grid-row:2}
+  .nav-right .status-pill,.nav-right .clock-nav{grid-row:3}
+  #browse-panel{scroll-margin-top:1.6rem}
+  #page-settings .tool-heading .section-action-row{display:none}
+}
+@media(max-width:1000px){
+  body:not(.public-route) .nav-tools :is(#theme-toggle,#shortcuts-toggle){display:none}
+  .nav-right,.vault-tools{gap:.15rem}
+  .vault-tools .theme-toggle{width:44px;height:44px}
+  #search-input{font-size:16px}
+  #page-library.searching .browse-summary>div:nth-child(2){display:none}
+}
+@media(max-width:640px){
+  .section-switch{gap:1.2rem;margin-bottom:1.25rem}
+  .section-switch button{font-size:14px}
+  .tool-heading,.browse-panel .section-head,#section-projects .section-head{gap:.5rem}
+  .manage-tools .sec-action{flex:0 1 auto;min-height:44px}
+  .browse-panel .section-head .sec-action{min-height:44px}
+  .nav-row{gap:.45rem;padding:.6rem .85rem}
+  .nav-brand-wrap{gap:.5rem}
+  #page-library.searching .browse-panel .section-head{margin-bottom:.5rem}
+  #page-library.searching .browse-summary{margin-top:.3rem;padding-top:.45rem}
+  #page-library.searching .filter-bar{margin-top:.55rem}
+  #page-library.searching .search-shell{gap:.55rem}
+  #vault-backup-panel .section-action-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #vault-zip-button,#vault-zip-cancel{grid-column:1 / -1}
+}
+@media(max-width:365px){
+  .nav-brand-title{font-size:16px}
+  .nav-brand-wrap .brand-mark{width:27px;height:27px}
+  .nav-row{padding-inline:.55rem}
+  .nav-right,.vault-tools{gap:0}
+}
+
+/* Home work list and song workspace */
+.creator-home .section-head{align-items:center;flex-wrap:wrap;gap:.6rem;margin:0 0 .85rem}
+.creator-home .section-title,.creator-home .project-bar{margin:0}
+.creator-home{margin-bottom:.5rem}
+.creator-grid,.song-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
+.creator-group,.song-panels>section{
+  min-width:0;padding:1.25rem;border:1px solid var(--rim2);border-radius:20px;
+  background:var(--surface);overflow-wrap:anywhere
+}
+.creator-group{padding:.85rem 1rem}
+.creator-group h3{font-size:13px;font-weight:600;color:var(--muted);margin:0}
+.creator-group summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);padding:.4rem 0}
+.creator-group details{border-top:1px solid var(--rim2)}
+.creator-row{
+  width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.8rem;
+  padding:.7rem 0;align-items:center;cursor:pointer;color:var(--text);text-align:left
+}
+.creator-row strong,.creator-row small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.creator-row strong{font:600 16px var(--sans)}
+.creator-row small{font-size:13px;color:var(--muted);margin-top:.2rem}
+.creator-row>span:last-child{font-size:20px;color:var(--muted)}
+.creator-row:hover strong,.creator-group summary:hover{color:var(--accent-dynamic)}
+.creator-initial,.creator-row .cover-art{height:44px;width:44px;border-radius:10px}
+.creator-initial{display:grid;place-items:center;font-size:22px;background:var(--accent-ghost)}
+#song-workspace{max-width:1120px;margin:auto}
+#song-workspace .resume-strip{grid-template-columns:auto minmax(0,1fr);row-gap:.85rem;margin-bottom:1.25rem}
+#song-workspace .resume-strip .cover-art{grid-row:1/3;align-self:center}
+#song-workspace .resume-actions{grid-column:2;align-self:start}
+#song-title{margin:0;display:block;overflow-wrap:anywhere}
+#song-workspace .resume-meta{white-space:normal;overflow-wrap:anywhere}
+.creator-group:only-child{grid-column:1/-1}
+.song-panels h3{font-size:17px;line-height:1.4;margin:0 auto .5rem 0}
+.song-panels p{color:var(--muted);font-size:14px;line-height:1.55;margin:.6rem 0;white-space:pre-wrap}
+.song-panels .project-bar:last-child{margin-bottom:0}
+.song-panels .project-bar:first-child{margin-top:0}
+.song-wide{grid-column:1/-1}
+.song-words{white-space:pre-wrap;font-size:15px;line-height:1.75}
+@media(max-width:720px){
+  .creator-grid,.song-panels{grid-template-columns:minmax(0,1fr);gap:.75rem}
+  .creator-group,.song-panels>section{padding:1rem}
+  .creator-group{position:relative}
+  .creator-group summary{position:absolute;right:.85rem;top:.25rem;padding:.85rem .25rem}
+  .creator-group details:not([open]){border:0}
+  .creator-group h3{padding-right:5rem}
+  .creator-row{padding-bottom:0}
+  .creator-group details[open]{margin-top:.75rem}
+  #song-workspace .resume-strip .cover-art{grid-row:auto;width:84px;height:84px}
+  #song-workspace .resume-actions{grid-column:1/-1}
+  #song-workspace .resume-actions .sec-action{flex:1 0 auto}
+  #song-workspace .section-switch{gap:.3rem;justify-content:space-between}
+  #song-workspace .resume-title{font-size:clamp(22px,6vw,32px)}
+  #song-workspace .section-switch button{font-size:clamp(12px,3.6vw,14px)}
+  .song-panels .sec-action,.creator-home .sec-action{min-height:44px}
+}
+
+/* Personal listening controls */
+.song-rating{display:inline-flex;align-items:center;margin-top:.45rem;max-width:100%;gap:.12rem}
+.song-rating button{
+  display:grid;place-items:center;min-width:0;width:36px;height:40px;border-radius:10px;
+  font:22px/1 var(--sans);color:var(--muted2);cursor:pointer
+}
+.song-rating button:first-child{font-size:25px;margin-right:.4rem;color:var(--text)}
+.song-rating button:first-child[aria-pressed=true]{color:#ff7790}
+.song-rating button.lit,.song-rating button:not(:first-child):hover{color:var(--accent-dynamic)}
+.song-rating button:hover{background:var(--surface-hover)}
+#favorite-songs .manage-row>.cover-art{flex:0 0 48px;width:48px;height:48px}
+#favorite-songs .song-rating{flex:0 1 auto;margin:0}
+#favorite-songs[hidden],#playlist-grid[hidden]{display:none}
+#collection-filters{overflow-x:auto;overflow-y:hidden;gap:1.2rem;scrollbar-width:none}
+#collection-filters button{margin-bottom:0}
+#collection-filters button{flex:none;white-space:nowrap}
+#smart-form select,#pl-format,#pl-edit-format,.transition-picker select{color:var(--text);background:var(--surface)}
+#pl-format{margin-bottom:1rem}
+.transition-picker{display:inline-flex;align-items:center;gap:.5rem;color:var(--muted);font-size:13px}
+.transition-picker select{border:1px solid var(--rim2);font:inherit;font-weight:600;cursor:pointer;border-radius:14px;padding:.6rem}
+.transition-picker option{color:CanvasText;background:Canvas}
+#month-recap .project-bar:first-child{margin-top:0}
+#month-recap .form-input{max-width:230px}
+.recap-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin:1rem 0}
+.recap-facts .stat-tile{min-width:0;overflow-wrap:anywhere}
+.recap-facts .stat-value{font-size:clamp(19px,2.2vw,28px)}
+#month-recap details{margin-top:1rem}
+.listening-focus .player-side,.listening-focus .player-extras-row,.listening-focus .player-stage-card>.section-action-row,
+.listening-focus #xp-versions,.listening-focus #xp-rating,.listening-focus .player-topbar-copy{display:none}
+.listening-focus .player-layout{grid-template-columns:minmax(0,1fr);width:min(560px,100%);margin:auto;align-self:center}
+.listening-focus .player-topbar{justify-content:flex-end}
+.listening-focus .player-stage-card{position:static;text-align:center}
+.listening-focus .xp-cover-stage{width:min(100%,45vh);margin:auto}
+.listening-focus .player-modal-shell{min-height:100dvh}
+#modal-now-playing:fullscreen{background:var(--bg)}
+@media(max-width:640px){
+  #collection-filters{gap:1rem}
+  #favorite-songs .manage-row>span{flex:1 1 calc(100% - 62px)}
+  #favorite-songs .song-rating button{width:clamp(28px,8.4vw,38px)}
+  #collection-filters button{font-size:13px}
+  .song-rating button{width:38px;height:44px}
+  #song-workspace .song-rating{display:flex;gap:0}
+  #song-workspace .song-rating button{flex:1;width:auto;font-size:19px}
+  .recap-facts{gap:.35rem}
+  .recap-facts .stat-tile{padding:.65rem .45rem;border-radius:12px}
+  .recap-facts .stat-label,.recap-facts .week-note{font-size:11px}
+  .listening-focus .player-stage-card{gap:.7rem}
 }

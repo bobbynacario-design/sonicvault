@@ -1,4 +1,4 @@
-// Tidy up, on Insights (js/data/tidy.js): what in the vault needs fixing,
+// Tidy up, in Manage library (js/data/tidy.js): what in the vault needs fixing,
 // each with its fix a tap away -- songs missing lyrics (Whisper writes down
 // what is sung, for you to look over before it is kept) or a description
 // (Claude, as on the AI worker card), the same file imported twice (merged
@@ -242,7 +242,7 @@ function renderTidy(pairs) {
     'Another take of these songs is clearly the better one, by what you play or by how much of the sheet it sang as written. Making it main puts it in the song’s place on the shelf and in mixes.',
     state.takes.map(function(fix) {
       return tidyRow(fix.take, esc(versionLabel(fix.take, fix.group) + ': ' + fix.reason),
-        tidyButton('Make it main', 'setMainVersion(' + jsq(fix.take.id) + ');renderInsights()', false));
+        tidyButton('Make it main', 'setMainVersion(' + jsq(fix.take.id) + ');renderLibraryManage()', false));
     }),
     state.takes.length > 1 ? tidyButton('Pick them all', 'applyAllTidyTakes()', false) : ''));
 

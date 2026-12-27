@@ -9,6 +9,10 @@ function buildCoverStyleOptions(current) {
   }).join('');
 }
 
+function demoCoverButton(track) {
+  return '<button type="button" class="sec-action primary" onclick="event.stopPropagation();cycleTrackCover(' + jsq(track.id) + ')">Change cover</button>';
+}
+
 function makeCoverDemoTracks() {
   var demos = [
     { title:'Neon Highway', genre:'Synthwave', mood:'Energetic', coverStyle:'prism', prompt:'neon synthwave night drive, chrome skyline, bright arps', aiTheme:'Night-drive escape', aiEnergy:'High', aiTags:['Neon','Night drive','Chrome'] },
@@ -68,9 +72,7 @@ function startCoverDemo() {
   window.playlists = playlists;
   invalidateFilterCache();
   clearFilters();
-  renderTracks();
-  renderPlaylists();
-  updateNowPlaying();
+  updateNowPlaying(true);
   renderRouteAwareView(true);
   showToast('Loaded local cover demo. Nothing will be saved.');
 }
@@ -79,6 +81,7 @@ function startCoverDemo() {
 // owner, the sign-in page comes back.
 function exitCoverDemo(quiet) {
   _coverDemoActive = false;
+  if (window.resetSongWorkspace) window.resetSongWorkspace();
   _demoProjects = [];
   if (_binBeforeDemo) {
     deletedTracks = _binBeforeDemo[0];

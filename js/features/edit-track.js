@@ -121,13 +121,16 @@ function saveEditTrack() {
   track.prompt = input.prompt;
   track.lyrics = input.lyrics;
   _mediaSessionArtworkCache = {};
-  persistTracks();
+  if (track.importLink && track.importLink.status === 'waiting' && hasLyrics(track)) persistImportedTracks([track]);
+  else persistTracks();
   _editingTrackId = '';
   _editTrackAI = null;
   closeModal('modal-edit-track');
   renderTracks();
   if (_currentTrack && _currentTrack.id === track.id) updateNowPlaying();
   if (typeof _activeView !== 'undefined' && _activeView === 'insights') renderInsights();
+  if (typeof _activeView !== 'undefined' && _activeView === 'manage') renderLibraryManage();
+  if (typeof _activeView !== 'undefined' && _activeView === 'projects') renderProjects();
   showToast('Track updated');
 }
 

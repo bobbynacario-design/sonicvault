@@ -111,3 +111,22 @@ test('an edit queued while the project read is in flight takes precedence over t
   assert.equal(v.songProjects[0].title,'New edit');
   assert.equal(JSON.parse(cache.sv_projects)[0].title,'New edit');
 });
+
+test('startup begins all metadata reads together and ignores responses after sign-out',async()=>{
+  const v=server(0);
+  const keys=[];
+  const complete=[];
+  v.fbOwnerUser={uid:'owner'};
+  v.getDoc=key=>new Promise(resolve=>{
+    keys.push(key);
+    complete.push(()=>resolve({exists:()=>true,data:()=>({value:'{}'})}));
+  });
+  const pending=v.fbLoadAll();
+  assert.deepEqual(keys,['owner/playlists','owner/settings','owner/projects']);
+  v.fbOwnerUser=null;
+  complete.forEach(fn=>fn());
+  await pending;
+  assert.equal(v.appSettings,undefined);
+  assert.equal(v.svVaultSettingsLoaded,undefined);
+  assert.equal(v.prompts,0);
+});

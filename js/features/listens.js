@@ -2,7 +2,7 @@
 // reports a play once it has played ten seconds, and a heart when they tap
 // "Love this moment" -- to the AI worker's public /listen, which counts them
 // anonymously (cloudflare-worker/worker.js). Your own plays never report.
-// The Insights page shows them per song (/listens, with your token).
+// Publishing shows them per song (/listens, with your token).
 
 var LISTEN_AFTER_S = 10;
 var _listenReported = {};    // track id -> true once this page load's play went out
@@ -26,7 +26,7 @@ function reportListen(body) {
   } catch (e) {}
 }
 
-_audio.addEventListener('timeupdate', function() {
+onPlayerEvent('timeupdate', function() {
   var track = _currentTrack;
   if (!track || _listenReported[track.id] || (_audio.currentTime || 0) < LISTEN_AFTER_S) return;
   if (!isVisitorListening(track)) return;
@@ -45,7 +45,7 @@ function loveSharedMoment(id, button) {
     reportListen({ id:id, kind:'heart', pos:pos });
     showToast('Loved ' + fmtTime(pos) + '. The songwriter will see it.');
   } else {
-    showToast('Hearts from people you share this with show on your Insights page.');
+    showToast('Hearts from people you share this with show on Insights → Publishing.');
   }
   if (button) {
     button.classList.remove('is-loved');
@@ -59,26 +59,30 @@ function lovedButtonHTML(id, className) {
     + icon('heart') + '<span>Love this moment</span></button>';
 }
 
-// ── On the Insights page ─────────────────────────────────────────────────
+// ── In Publishing ─────────────────────────────────────────────────
 
 async function loadShareListens() {
   if (_shareListens.loading || !_aiConfig || !_aiConfig.endpoint) return;
   if (typeof loadFollowerCount === 'function') loadFollowerCount();
+  var session = _shareListens;
   _shareListens.loading = true;
   _shareListens.error = '';
   renderShareListens();
+  refreshSongAudience();
   try {
     var headers = { 'Content-Type':'application/json' };
     if (_aiConfig.token) headers.Authorization = 'Bearer ' + _aiConfig.token;
     var response = await fetch(new URL('/listens', _aiConfig.endpoint).toString(), { method:'POST', headers:headers, body:'{}' });
     var data = await response.json().catch(function() { return {}; });
     if (!response.ok) throw new Error(data.error || ('The worker answered ' + response.status + '.'));
-    _shareListens.data = data.tracks || {};
-    _shareListens.at = Date.now();
+    session.data = data.tracks || {};
+    session.at = Date.now();
   } catch (e) {
-    _shareListens.error = (e && e.message) || 'Couldn’t load the counts.';
+    session.error = (e && e.message) || 'Couldn’t load the counts.';
   } finally {
-    _shareListens.loading = false;
+    if (session !== _shareListens) return;
+    session.loading = false;
+    refreshSongAudience();
     renderShareListens();
     if (typeof renderWeekRecap === 'function') renderWeekRecap();
   }

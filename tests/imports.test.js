@@ -15,14 +15,17 @@ function studio(...items) {
   const v={events,els,calls,saved,released,messages,tracks:[],navigator:{onLine:true},
     document:{getElementById:id=>els[id]||null},addEventListener:(name,fn)=>events[name]=fn,
     fbOwnerUser:{uid:'fixture'},_routeState:{mode:'app'},_coverDemoActive:false,
+    projectList:()=>[],songLabDrafts:()=>[],planImportLink,importLinkChoices,
     importSummary,importBlocker,importFailure,hasLyrics,formatFileSize,esc,attr,findVaultCopy,
     URL:class extends URL { static revokeObjectURL(x){ released.push(x); } },
     AbortController,FormData:class {append(){}},refreshAll(){},showToast:s=>messages.push(s),
     getVaultTrack:id=>v.tracks.find(t=>t.id===id),persistTracks(){},hasPendingTrackWrite:()=>false};
   v.window=v;
   vm.createContext(v);
-  for(const file of ['imports','upload']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/features/'+file+'.js'),'utf8'),v);
+  for(const file of ['import-links','imports','upload']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/features/'+file+'.js'),'utf8'),v);
   v._pendingUploads=items;
+  v.realAdd=v.addTracksToVault;
+  v.realTrack=v.trackFromUploadDraft;
   v.trackFromUploadDraft=(item,url)=>({title:item.title,lyrics:item.lyrics,audioURL:url,id:'t-1',plays:0,shared:false});
   v.addTracksToVault=list=>{v.tracks.push(...list);saved.push(...list);};
   v.send=async file=>'https://example.test/'+file.name;
@@ -331,4 +334,32 @@ test('late transfer completion after owner change cannot add tracks to another v
   await v.saveAllUploads();
   assert.equal(v.tracks.length,0);
   assert.equal(v._importSaved.length,0);
+});
+
+test('upload preview, failed vault save and retry use the same recording and link exactly once',async()=>{
+  const item=draft('audio');
+  item.lyrics=Array.from({length:8},(_,i)=>'Original fixture line number '+i).join('\n');
+  const p=newSongProject('p','Project <one>','',1);
+  projectDraft(p,item,2);
+  const v=studio(item);
+  const projects=[p];
+  let commits=0,writes=0;
+  Object.assign(v,{getCoverStyle,getTrackLyrics,isMeasuredLoudness,sanitizeMetadataArray,importLinkDescription,
+    getWaveformCache:()=>({}),saveWaveformCache(){},projectList:()=>projects,
+    addTracksToVault:v.realAdd,trackFromUploadDraft:v.realTrack,
+    commitProjects(next){projects[0]=next[0];commits++;return true;},
+    persistTracks(){if(++writes===1)throw Error('storage');},
+    projectButton:label=>label});
+  v.els['import-results']={innerHTML:''};
+  assert.match(v.importLinkHintHTML(item),/Project &lt;one&gt; · Draft 1/);
+  await v.saveAllUploads();
+  assert.equal(item.status,'error');
+  assert.equal(commits,0);
+  await v.retryUploads();
+  assert.equal(commits,1);
+  assert.equal(v.tracks.length,1);
+  assert.equal(v.calls.length,1);
+  assert.deepEqual(projects[0].takes,[v.tracks[0].id]);
+  assert.equal(v.tracks[0].importLink.revision,1);
+  assert.match(v.els['import-results'].innerHTML,/Auto-linked to Project &lt;one&gt; · Draft 1/);
 });

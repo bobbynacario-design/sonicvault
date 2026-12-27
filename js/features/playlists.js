@@ -23,6 +23,7 @@ function duplicatePlaylist(id) {
   var copy = {
     id: 'pl-' + Date.now(),
     name: source.name + ' Copy',
+    format: playlistFormat(source),
     color: source.color || '#F08B62',
     desc: source.desc || '',
     trackIds: playlistSongIds(source),
@@ -40,6 +41,8 @@ function mergePlaylistEditDraft(pl) {
   var nameInput = document.getElementById('pl-edit-name');
   var descInput = document.getElementById('pl-edit-desc');
   var colorInput = document.querySelector('input[name="pl-edit-color"]:checked');
+  var format = document.getElementById('pl-edit-format');
+  if (format && format.value !== playlistFormat(pl)) pl.format = format.value;
   if (nameInput && nameInput.value.trim()) pl.name = nameInput.value.trim();
   if (descInput) pl.desc = descInput.value.trim();
   if (colorInput) pl.color = safePlaylistColor(colorInput.value);
@@ -176,6 +179,8 @@ function savePlaylistEdits(id) {
     return;
   }
   pl.name = nameInput.value.trim();
+  pl.format = document.getElementById('pl-edit-format').value;
+  if (_collectionFilter !== 'all') _collectionFilter = pl.format === 'playlist' ? 'all' : pl.format;
   var descInput = document.getElementById('pl-edit-desc');
   var colorInput = document.querySelector('input[name="pl-edit-color"]:checked');
   pl.desc = descInput ? descInput.value.trim() : '';
@@ -235,22 +240,22 @@ function renderPlaylistHero() {
   var items = getPlaylistTracks(featured);
   var plays = items.reduce(function(sum, track) { return sum + Number(track.plays || 0); }, 0);
   var order = items.slice(0, 6).map(function(track, index) {
-    return '<li class="pl-order-row" role="button" tabindex="0" aria-label="' + attr('Play ' + (track.title || 'track') + ' from ' + featured.name) + '" onclick="playPlaylistTrack(' + jsq(featured.id) + ', ' + jsq(track.id) + ')">'
+    return '<li class="pl-order-row"' + (window._coverDemoActive ? '' : ' role="button" tabindex="0" aria-label="' + attr('Play ' + (track.title || 'track') + ' from ' + featured.name) + '" onclick="playPlaylistTrack(' + jsq(featured.id) + ', ' + jsq(track.id) + ')"') + '>'
       + '<span class="pl-order-num">' + (index + 1) + '</span>'
       + '<span class="pl-order-title">' + esc(track.title) + '</span>'
       + '<span class="pl-order-time">' + fmtTime(track.duration || 0) + '</span>'
       + '</li>';
   }).join('');
   var more = items.length - 6;
-  el.innerHTML = '<section class="pl-feature" style="' + playlistAccentVars(featured) + '" aria-label="' + attr('Featured mixtape: ' + featured.name) + '">'
+  el.innerHTML = '<section class="pl-feature" style="' + playlistAccentVars(featured) + '" aria-label="' + attr('Featured ' + playlistFormatLabel(featured).toLowerCase() + ' · ' + featured.name) + '">'
     + '<div class="pl-feature-art">' + buildPlaylistArt(featured, items) + '</div>'
     + '<div class="pl-feature-main">'
-    +   '<div class="pl-eyebrow">Featured mixtape</div>'
+    +   '<div class="pl-eyebrow">Featured ' + playlistFormatLabel(featured).toLowerCase() + '</div>'
     +   '<h2 class="pl-feature-title">' + esc(featured.name) + '</h2>'
     +   (featured.desc ? '<p class="pl-feature-desc">' + esc(featured.desc) + '</p>' : '')
     +   '<div class="pl-feature-meta">' + esc(playlistMeta(items)) + (plays ? ' \u00b7 ' + fmtCompactNumber(plays) + (plays === 1 ? ' play' : ' plays') : '') + playlistBadges(featured) + '</div>'
     +   '<div class="pl-actions">'
-    +     (items.length ? '<button type="button" class="sec-action primary has-icon" onclick="playPlaylist(' + jsq(featured.id) + ')">' + icon('play') + 'Play</button>'
+    +     (!window._coverDemoActive && items.length ? '<button type="button" class="sec-action primary has-icon" onclick="playPlaylist(' + jsq(featured.id) + ')">' + icon('play') + 'Play</button>'
     +       '<button type="button" class="sec-action has-icon" onclick="playPlaylistShuffled(' + jsq(featured.id) + ')">' + icon('shuffle') + 'Shuffle</button>' : '')
     +     '<button type="button" class="sec-action" onclick="viewPlaylist(' + jsq(featured.id) + ')">Open</button>'
     +   '</div>'
@@ -264,7 +269,7 @@ function renderPlaylistHero() {
 // persisted — they recompute on every render so they stay current as tracks
 // are imported and tagged. A mix can be snapshotted into a real playlist.
 function getSmartMixes() {
-  if (!tracks.length) return [];
+  if (!tracks.length || window._coverDemoActive) return [];
   var mixes = [];
   var minSize = tracks.length >= 8 ? 3 : 2;
   // Songs that keep being skipped stay out (js/features/listening.js).
@@ -361,12 +366,14 @@ function renderPlaylists() {
   renderSmartMixes();
   var el = document.getElementById('playlist-grid');
   if (!el) return;
-  if (!playlists.length) {
-    // The section's own New playlist button is right above this.
-    el.innerHTML = '<div class="pl-empty"><strong>No playlists yet.</strong> Start with a mood, a night drive, or a favourite era, and build your first mix.</div>';
+  var filtered = collectionShelf();
+  el.hidden = _collectionFilter === 'favorites';
+  if (el.hidden) return;
+  if (!filtered.length) {
+    el.innerHTML = '<div class="pl-empty">No ' + (_collectionFilter === 'album' ? 'albums' : _collectionFilter === 'collection' ? 'collections' : _collectionFilter === 'smart' ? 'smart playlists' : 'playlists') + ' yet. Create one above to get started.</div>';
     return;
   }
-  el.innerHTML = playlists.slice().sort(function(a, b) {
+  el.innerHTML = filtered.slice().sort(function(a, b) {
     return playlistTimestamp(b) - playlistTimestamp(a);
   }).map(buildPlaylistCard).join('');
 }
@@ -378,7 +385,7 @@ function renderPlaylists() {
 function buildPlaylistArt(pl, items) {
   items = items || getPlaylistTracks(pl);
   if (!items.length) return '<div class="pl-art is-empty" aria-hidden="true">' + icon('playlists') + '</div>';
-  if (items.length < 4) return '<div class="pl-art" aria-hidden="true">' + buildCoverArt(items[0], 'sm', false) + '</div>';
+  if (items.length < 4 || pl.format === 'album') return '<div class="pl-art" aria-hidden="true">' + buildCoverArt(items[0], 'sm', false) + '</div>';
   return '<div class="pl-art is-quad" aria-hidden="true">' + items.slice(0, 4).map(function(track) {
     return buildCoverArt(track, 'sm', false);
   }).join('') + '</div>';
@@ -389,8 +396,16 @@ function playlistMeta(items) {
   return items.length + ' track' + (items.length === 1 ? '' : 's') + ' \u00b7 ' + fmtLongDuration(getCollectionDuration(items));
 }
 
+function playlistFormat(pl) {
+  return pl.rules ? 'smart' : pl.format === 'album' || pl.format === 'collection' ? pl.format : 'playlist';
+}
+
+function playlistFormatLabel(pl) {
+  return {smart:'Smart playlist',album:'Album',collection:'Collection',playlist:'Playlist'}[playlistFormat(pl)];
+}
+
 function playlistBadges(pl) {
-  var out = pl.rules ? '<span class="pl-badge">Smart</span>' : '';
+  var out = playlistFormat(pl) === 'playlist' ? '' : '<span class="pl-badge">' + playlistFormatLabel(pl) + '</span>';
   if (typeof isPlaylistOffline === 'function' && isPlaylistOffline(pl.id)) {
     var progress = offlineProgress(pl);
     if (progress.total && progress.saved === progress.total) out += '<span class="pl-badge">' + icon('download') + 'Offline</span>';
@@ -414,9 +429,9 @@ function playOverlayHTML(label, playing, action) {
 function buildPlaylistCard(pl) {
   var items = getPlaylistTracks(pl);
   var badges = playlistBadges(pl);
-  return '<article class="pl-card" style="' + playlistAccentVars(pl) + '" role="button" tabindex="0" aria-label="' + attr('Open playlist ' + pl.name) + '" onclick="viewPlaylist(' + jsq(pl.id) + ')">'
+  return '<article class="pl-card" style="' + playlistAccentVars(pl) + '" role="button" tabindex="0" aria-label="' + attr('Open ' + playlistFormatLabel(pl).toLowerCase() + ' ' + pl.name) + '" onclick="viewPlaylist(' + jsq(pl.id) + ')">'
     + '<div class="pl-cover">' + buildPlaylistArt(pl, items)
-    +   (items.length ? playOverlayHTML(pl.name, isPlaylistPlaying(pl, items), 'playPlaylist(' + jsq(pl.id) + ')') : '')
+    +   (!window._coverDemoActive && items.length ? playOverlayHTML(pl.name, isPlaylistPlaying(pl, items), 'playPlaylist(' + jsq(pl.id) + ')') : '')
     + '</div>'
     + '<div class="pl-card-title">' + esc(pl.name) + '</div>'
     + '<div class="pl-card-meta">' + esc(playlistMeta(items)) + '</div>'
@@ -472,6 +487,7 @@ function addPlaylist() {
   var playlist = {
     id: 'pl-' + Date.now(),
     name: name,
+    format: document.getElementById('pl-format').value,
     color: safePlaylistColor(document.getElementById('pl-color').value),
     desc: document.getElementById('pl-desc').value || '',
     trackIds: tids
@@ -480,10 +496,12 @@ function addPlaylist() {
   persistPlaylists();
   closeModal('modal-playlist');
   document.getElementById('pl-name').value = '';
+  document.getElementById('pl-format').value = 'playlist';
+  _collectionFilter = playlistFormat(playlist) === 'playlist' ? 'all' : playlistFormat(playlist);
   document.getElementById('pl-desc').value = '';
   renderPlaylists();
   renderTracks();
-  showToast('Playlist created');
+  showToast(playlistFormatLabel(playlist) + ' created');
 }
 
 async function deletePlaylist(id) {
@@ -505,7 +523,7 @@ function viewPlaylist(id) {
 
   var actions = '';
   if (!isEditing) {
-    if (items.length) {
+    if (items.length && !window._coverDemoActive) {
       actions += '<button type="button" class="sec-action primary has-icon" onclick="playPlaylist(' + jsq(pl.id) + ');' + close + '">' + icon('play') + 'Play</button>'
         + '<button type="button" class="sec-action has-icon" onclick="playPlaylistShuffled(' + jsq(pl.id) + ');' + close + '">' + icon('shuffle') + 'Shuffle</button>';
     }
@@ -542,7 +560,7 @@ function viewPlaylist(id) {
   var html = '<div class="pld-head" style="' + playlistAccentVars(pl) + '">'
     + '<div class="pld-art">' + buildPlaylistArt(pl, items) + '</div>'
     + '<div class="pld-info">'
-    +   '<div class="pl-eyebrow">' + (isEditing ? 'Editing playlist' : 'Playlist') + '</div>'
+    +   '<div class="pl-eyebrow">' + (isEditing ? 'Editing ' : '') + playlistFormatLabel(pl) + '</div>'
     +   '<h2 class="pld-title">' + esc(pl.name) + '</h2>'
     +   (pl.desc && !isEditing ? '<p class="pld-desc">' + esc(pl.desc) + '</p>' : '')
     +   '<div class="pld-meta">' + esc(playlistMeta(items)) + (plays ? ' \u00b7 ' + fmtCompactNumber(plays) + (plays === 1 ? ' play' : ' plays') : '') + playlistBadges(pl) + '</div>'
@@ -555,6 +573,10 @@ function viewPlaylist(id) {
   if (isEditing) {
     var current = safePlaylistColor(pl.color).toUpperCase();
     html += '<div class="pld-edit">'
+      + '<label class="form-label">Type<select id="pl-edit-format" class="form-input">'
+      + ['playlist','album','collection'].map(function(format) {
+        return '<option value="' + format + '"' + (playlistFormat(pl) === format ? ' selected' : '') + '>' + playlistFormatLabel({format:format}) + '</option>';
+      }).join('') + '</select></label>'
       + '<div class="form-group"><label class="form-label" for="pl-edit-name">Name</label><input class="form-input" type="text" id="pl-edit-name" maxlength="80" value="' + attr(pl.name) + '"></div>'
       + '<div class="form-group"><label class="form-label" for="pl-edit-desc">Description <span class="form-label-note">optional</span></label><textarea class="form-input" id="pl-edit-desc" rows="2">' + esc(pl.desc || '') + '</textarea></div>'
       + '<div class="form-group"><span class="form-label" id="pl-edit-color-label">Colour</span><div class="pl-swatches" role="radiogroup" aria-labelledby="pl-edit-color-label">'
@@ -584,7 +606,7 @@ function viewPlaylist(id) {
 
 function playlistRow(pl, track, index) {
   var isCurrent = _currentTrack && _currentTrack.id === track.id;
-  return '<div class="pl-row' + (isCurrent ? ' current' : '') + '" role="button" tabindex="0" aria-label="' + attr('Play ' + (track.title || 'track') + ', number ' + (index + 1)) + '" onclick="playPlaylistTrack(' + jsq(pl.id) + ', ' + jsq(track.id) + ');closeModal(\'modal-playlist-detail\')">'
+  return '<div class="pl-row' + (isCurrent ? ' current' : '') + '"' + (window._coverDemoActive ? '' : ' role="button" tabindex="0" aria-label="' + attr('Play ' + (track.title || 'track') + ', number ' + (index + 1)) + '" onclick="playPlaylistTrack(' + jsq(pl.id) + ', ' + jsq(track.id) + ');closeModal(\'modal-playlist-detail\')"') + '>'
     + '<span class="pl-row-index" aria-hidden="true">' + (isCurrent ? eqBars() : index + 1) + '</span>'
     + buildCoverArt(track, 'xs', false)
     + '<div class="pl-row-main"><div class="pl-row-title">' + esc(track.title) + '</div><div class="pl-row-sub">' + esc(track.genre || 'Other') + ' \u00b7 ' + esc(track.mood || 'Mood') + '</div></div>'

@@ -50,6 +50,7 @@ function focusFirstIn(overlay) {
 function closeModal(id) {
   var overlay = document.getElementById(id);
   if (!overlay || !overlay.classList.contains('open') || overlay.classList.contains('closing')) return;
+  if (id === 'modal-now-playing') setListeningFocus(false);
   // Play the exit animation, then hide. Focus returns straight away.
   if (motionAllowed()) {
     overlay.classList.add('closing');
@@ -73,6 +74,12 @@ function closeModal(id) {
   if (returned) returnTo.focus();
   // The cover and edit dialogs change what a release page shows.
   if (_activeView === 'release') renderReleasePage();
+  if (_activeView === 'workspace') {
+    renderSongWorkspace();
+    var tab = document.querySelector('#song-workspace [aria-pressed=true]');
+    if (tab) tab.focus({ preventScroll:true });
+    return;
+  }
   if (returned) return;
   // The opener is often gone by now: acting in a dialog (adding a track,
   // saving an edit) re-renders the grid that contained the button that

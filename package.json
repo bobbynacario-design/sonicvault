@@ -5,6 +5,9 @@
   "scripts": {
     "test": "node --test \"tests/*.test.js\"",
     "watch": "node watcher.js",
+    "storage:review": "node cloud-storage.js --review",
+    "storage:cleanup": "node cloud-storage.js --delete",
+    "test:links": "firebase emulators:exec --only firestore --project demo-shared-rules \"node tests/import-links.emulator.cjs\"",
     "test:rules": "firebase emulators:exec --only firestore --project demo-shared-rules \"node tests/firestore-rules.test.mjs\""
   },
   "dependencies": {
