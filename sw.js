@@ -3,7 +3,7 @@
    load without touching this file. Bump VERSION only when the caching
    logic itself changes and old caches must be discarded. */
 var VERSION = 'v2';
-var SHELL_BUILD = '20261227b';
+var SHELL_BUILD = '20261229a';
 var SHELL_CACHE = 'sv-shell-' + VERSION + '-' + SHELL_BUILD;
 var STATIC_CACHE = 'sv-static-' + VERSION;
 var AUDIO_CACHE = 'sv-audio-' + VERSION;

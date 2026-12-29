@@ -52,6 +52,108 @@ function pickStoryStart(rows, times, duration, length) {
   return at((Number(duration) || 0) / 3, 'middle');
 }
 
+// How long the clip really runs. A clip cut at exactly 15 seconds usually
+// stops in the middle of a sung line, so it may run up to STORY_FLEX shorter
+// or longer to end on a finished one: nearest the asked length first,
+// leaning towards a real pause in the singing. Long lines may leave no end
+// that close, and then up to STORY_FLEX_FAR.
+// times: as for pickStoryStart; start, length and duration in seconds.
+// Returns { length, fade, clean }: fade is how long the sound takes to go,
+// starting as the last word ends; clean is false when no line ends nearby.
+var STORY_FLEX = 3;
+var STORY_FLEX_FAR = 5;
+var STORY_FADE = .8;
+
+function pickStoryEnd(times, start, length, duration) {
+  var from = Number(start) || 0;
+  var total = Number(duration) || Infinity;
+  var want = from + (Number(length) || 15);
+  var best = null;
+  (times || []).forEach(function(span, i) {
+    var sung = span[1];
+    var next = times[i + 1] ? times[i + 1][0] : Infinity;
+    var pause = next - sung;
+    // Straight into the next line: fade across the join, gone before the
+    // next line can be made out.
+    var tight = pause < .35;
+    var end = Math.min(tight ? next + .15 : Math.min(sung + STORY_FADE, next), total);
+    var off = Math.abs(end - want);
+    if (off > STORY_FLEX_FAR || span[0] < from - .3 || end - from < 1) return;
+    var score = off + (tight ? 1 : 0) - (pause > 1.2 ? .75 : 0) + (off > STORY_FLEX ? 10 : 0);
+    if (!best || score < best.score) best = { score:score, end:end, fade:tight ? .4 : Math.max(.35, end - sung) };
+  });
+  if (!best) return { length:Math.max(1, Math.min(want, total) - from), fade:STORY_FADE, clean:false };
+  return { length:Math.round((best.end - from) * 100) / 100, fade:Math.round(best.fade * 100) / 100, clean:true };
+}
+
+// The sung lines a clip shows, first and last. A line already under way when
+// the clip starts counts only if there is enough of it left to read, so a
+// clip that opens just before the chorus opens on the chorus's own words.
+// Returns null when nothing is sung in the clip.
+function storyLineWindow(times, start, length) {
+  var end = start + length;
+  var first = -1;
+  var last = -1;
+  (times || []).forEach(function(span, i) {
+    if (span[0] >= end - .4) return;
+    if (span[0] < start - .1 && span[1] - start < 1.2) return;
+    if (first === -1) first = i;
+    last = i;
+  });
+  return first === -1 ? null : { first:first, last:last };
+}
+
+// The line on screen at songT, and since when. The first line is there from
+// the first frame, waiting to be sung; each later one arrives with the
+// voice, or waits on screen through a break in the singing.
+function storyLineAt(times, lines, songT) {
+  var at = { index:lines.first, since:-Infinity };
+  for (var i = lines.first + 1; i <= lines.last; i++) {
+    var before = times[i - 1][1];
+    var since = times[i][0] - before > 3.5 ? Math.max(before + 1.5, times[i][0] - 6) : times[i][0] - .15;
+    if (since > songT) break;
+    at = { index:i, since:since };
+  }
+  return at;
+}
+
+// Timed words (karaokeWords) into rows no wider than maxWidth, each word
+// with its place on the row: [[{ text, start, end, x, width }...]...].
+function wrapStoryWords(words, measure, maxWidth) {
+  var rows = [];
+  var x = 0;
+  var gap = measure(' ');
+  (words || []).forEach(function(word) {
+    var width = measure(word.text);
+    if (!rows.length || (x > 0 && x + width > maxWidth)) {
+      rows.push([]);
+      x = 0;
+    }
+    rows[rows.length - 1].push({ text:word.text, start:word.start, end:word.end, x:x, width:width });
+    x += width + gap;
+  });
+  return rows;
+}
+
+// One type size for the whole clip: the largest at which every line it shows
+// fits the width and height it has. measure is taken at 100px and scaled.
+var STORY_LYRIC_SIZES = [132, 120, 108, 96, 84, 74];
+var STORY_LYRIC_LEADING = 1.16;
+
+function pickStoryLyricSize(lines, measure, maxWidth, maxHeight) {
+  for (var i = 0; i < STORY_LYRIC_SIZES.length; i++) {
+    var size = STORY_LYRIC_SIZES[i];
+    var scaled = function(text) { return measure(text) * size / 100; };
+    var fits = lines.every(function(line) {
+      var rows = wrapStoryText(line, scaled, maxWidth);
+      return rows.length * size * STORY_LYRIC_LEADING <= maxHeight
+        && rows.every(function(row) { return scaled(row) <= maxWidth; });
+    });
+    if (fits) return size;
+  }
+  return STORY_LYRIC_SIZES[STORY_LYRIC_SIZES.length - 1];
+}
+
 // Words into lines no wider than maxWidth, by the caller's measure (a
 // canvas's measureText). Past maxLines the last line ends in an ellipsis.
 // A single word wider than the line keeps a line to itself.
@@ -125,11 +227,11 @@ function storyBarLevels(freq, count) {
   return out;
 }
 
-// Opacity of the whole frame: in from black at the start, out at the end.
+// Opacity of the whole frame. It opens at full strength, since the first
+// frame is what a feed shows before the clip plays, and goes to black at the
+// end as the sound fades.
 function storyFade(t, length) {
-  if (t < .35) return Math.max(0, t / .35);
-  if (t > length - .6) return Math.max(0, (length - t) / .6);
-  return 1;
+  return Math.max(0, Math.min(1, (length - t) / .45));
 }
 
 // 'hsl(200 80% 62%)' or 'hsla(200, 80%, 62%, .5)' at another opacity, for

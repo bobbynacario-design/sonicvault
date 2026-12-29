@@ -1,9 +1,9 @@
 // Story clips: a song as a 15- or 30-second vertical video to post as a
-// story -- the cover, the lines as they are sung, the sound moving under
-// them, and the SonicVault mark. Drawn on a canvas and recorded with
+// story -- the lyrics big, lighting up word by word as they are sung, with
+// the cover, the sound moving under them, and the SonicVault mark. Drawn on a canvas and recorded with
 // MediaRecorder while the song plays silently into it, so a 15-second clip
-// takes 15 seconds to make. Which part of the song, text wrapping and the
-// recording format are worked out in js/data/story.js.
+// takes 15 seconds to make. Which part of the song, where it ends, text
+// wrapping and the recording format are worked out in js/data/story.js.
 //
 // Every finished clip is also kept on this device -- the last STORY_KEEP of
 // them, in Cache Storage (STORY_CLIP_CACHE, which sw.js leaves alone) with
@@ -13,14 +13,26 @@
 var STORY_FONT_DISPLAY = 'Syne, sans-serif';
 var STORY_FONT_SANS = '"Space Grotesk", "DM Sans", sans-serif';
 var STORY_BARS = 28;
-var STORY_COVER = 640;       // the cover's side on the 1080-wide frame
-var STORY_COVER_TOP = 250;   // below the name and avatar a story app lays over the top
-var STORY_TEXT_WIDTH = 920;
+// Where things sit on the 1080x1920 frame. Story and reel screens lay a name
+// over the top 220px, a caption and buttons over the bottom 420px, and more
+// buttons down the right, so everything worth seeing stays between them.
+var STORY_LEFT = 84;
+var STORY_TEXT_WIDTH = 880;
+var STORY_TOP = 240;
+var STORY_COVER = 600;         // the cover's side when it leads
+var STORY_THUMB = 210;         // and beside the title when the words lead
+var STORY_LYRICS_TOP = 540;    // the words are centred between these
+var STORY_LYRICS_BOTTOM = 1270;
+var STORY_LYRICS_HEIGHT = 500; // the most the line being sung may take of that
+var STORY_BARS_Y = 1362;
+var STORY_MARK_Y = 1476;
+var STORY_UNSUNG = 'rgba(255, 255, 255, .42)';
 
 var _story = null;           // the open dialog: { trackId, length, start, best, phase, ... }
 var _storyScene = null;      // pictures and pre-painted layers for the open song
 var _storyBuffer = null;     // { id, buffer }: the open song, decoded once
 var _storyRun = null;        // the recording in progress: { cancel }
+var _storyWarm = null;       // the recorder being woken: { busy, ready }
 var STORY_CLIP_CACHE = 'sv-clips-v1';
 var _storyClips = null;      // [{ id, trackId, title, start, length, ext, type, size, at }], newest first
 var _storyStills = {};       // clip id -> object URL of its still
@@ -58,6 +70,7 @@ function startStoryClip(id) {
   pickBestStoryStart();
   openModal('modal-story');
   renderStoryDialog();
+  warmStoryRecorder();
   syncKeptStoryClips();
   prepareStoryScene(track).then(drawStoryPreview);
   timeStoryLyrics(track);
@@ -106,6 +119,13 @@ function pickBestStoryStart() {
   if (!track) return;
   _story.best = pickStoryStart(parseLyricSheet(getTrackLyrics(track)), storyTimes(track), storyDuration(track), _story.length);
   _story.start = _story.best.start;
+}
+
+// How long the clip will really run, and how its sound fades: near the length
+// asked for, ending on a finished line.
+function storyClipEnd() {
+  var track = storyTrack();
+  return pickStoryEnd(storyTimes(track), _story.start, _story.length, storyDuration(track));
 }
 
 // Length and start can be changed before a clip is made, or after one failed.
@@ -190,7 +210,7 @@ function storyBloom(g, x, y, r, color, alpha) {
 // generated cover's colours), darkened so white words read on any art. The
 // blur is the art shrunk to a few pixels and stretched back, because canvas
 // filters are missing in Safari.
-function paintStoryBackground(art, palette) {
+function paintStoryBackground(art, palette, words) {
   var W = STORY_WIDTH;
   var H = STORY_HEIGHT;
   var c = storyCanvas(W, H);
@@ -216,48 +236,69 @@ function paintStoryBackground(art, palette) {
   storyBloom(g, W * .18, H * .2, W * .95, palette.a, art ? .28 : .6);
   storyBloom(g, W * .9, H * .72, W * 1.05, palette.b, art ? .22 : .5);
   var shade = g.createLinearGradient(0, 0, 0, H);
-  shade.addColorStop(0, 'rgba(5, 6, 12, .28)');
-  shade.addColorStop(.45, 'rgba(5, 6, 12, .42)');
+  // Darker sooner when the words lead: they start a third of the way down.
+  shade.addColorStop(0, 'rgba(5, 6, 12, ' + (words ? .36 : .28) + ')');
+  shade.addColorStop(words ? .3 : .45, 'rgba(5, 6, 12, ' + (words ? .56 : .42) + ')');
   shade.addColorStop(1, 'rgba(5, 6, 12, .86)');
   g.fillStyle = shade;
   g.fillRect(0, 0, W, H);
   return c;
 }
 
-// The cover with its shadow, painted once and drawn every frame. Without
-// real art, the generated cover's blooms and monogram.
-function paintStoryCover(track, art, palette) {
-  var pad = 90;
-  var size = STORY_COVER;
+// The cover with its shadow, `size` across, painted once and drawn every
+// frame. Without real art, the generated cover's blooms and monogram.
+function paintStoryCover(track, art, palette, size) {
+  var pad = Math.round(size * .14);
+  var radius = size * .0625;
   var c = storyCanvas(size + pad * 2, size + pad * 2);
   var g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
   g.save();
   g.shadowColor = 'rgba(0, 0, 0, .55)';
-  g.shadowBlur = 80;
-  g.shadowOffsetY = 34;
-  storyRoundRect(g, pad, pad, size, size, 40);
+  g.shadowBlur = size * .125;
+  g.shadowOffsetY = size * .053;
+  storyRoundRect(g, pad, pad, size, size, radius);
   g.fillStyle = palette.c;
   g.fill();
   g.restore();
   g.save();
-  storyRoundRect(g, pad, pad, size, size, 40);
+  storyRoundRect(g, pad, pad, size, size, radius);
   g.clip();
   if (art) {
     g.drawImage(art, pad, pad, size, size);
   } else {
     storyBloom(g, pad + size * .25, pad + size * .22, size * .95, palette.a, .9);
     storyBloom(g, pad + size * .88, pad + size * .82, size * .85, palette.b, .8);
-    g.font = '800 210px ' + STORY_FONT_DISPLAY;
+    g.font = '800 ' + Math.round(size * .33) + 'px ' + STORY_FONT_DISPLAY;
     g.textAlign = 'left';
     g.fillStyle = 'rgba(255, 255, 255, .92)';
-    g.fillText(getTrackMonogram(track.title), pad + 58, pad + size - 62);
+    g.fillText(getTrackMonogram(track.title), pad + size * .09, pad + size * .9);
   }
   g.restore();
-  storyRoundRect(g, pad + 1, pad + 1, size - 2, size - 2, 39);
+  storyRoundRect(g, pad + 1, pad + 1, size - 2, size - 2, radius - 1);
   g.strokeStyle = 'rgba(255, 255, 255, .14)';
   g.lineWidth = 2;
   g.stroke();
   return c;
+}
+
+// Every sung line as its words, each with when it is sung. Words nobody has
+// timed are spread through their line (karaokeWords, js/data/lyric-sync.js).
+function storyLyricWords(track, lines, times) {
+  var sync = getLyricSync(track);
+  var offsets = lyricWordOffsets(getTrackLyrics(track)).offsets;
+  return lines.map(function(line, i) {
+    var starts = sync && sync.words ? sync.words.slice(offsets[i], offsets[i] + lyricWordsOf(line).length) : null;
+    return karaokeWords(line, times[i], starts);
+  });
+}
+
+// The line under the title, longest first: the genre with every mood, with
+// the first mood, or alone. The first that fits its place is drawn whole.
+function storySubtitles(track) {
+  var genre = String(track.genre || '').trim();
+  var mood = String(track.mood || '').trim();
+  return [mood, mood.split(',')[0].trim(), ''].map(function(text) { return [genre, text].filter(Boolean).join(' · '); }).filter(Boolean);
 }
 
 async function prepareStoryScene(track) {
@@ -267,70 +308,112 @@ async function prepareStoryScene(track) {
   var art = images[0];
   var times = storyTimes(track);
   var lines = sungLyricLines(getTrackLyrics(track));
+  if (times && times.length !== lines.length) times = null;
   _storyScene = {
     trackId:track.id,
     palette:palette,
     logo:images[1],
-    background:paintStoryBackground(art, palette),
-    cover:paintStoryCover(track, art, palette),
+    background:paintStoryBackground(art, palette, !!times),
+    cover:paintStoryCover(track, art, palette, STORY_COVER),
+    thumb:paintStoryCover(track, art, palette, STORY_THUMB),
     title:String(track.title || 'Untitled'),
-    sub:[track.genre, track.mood].filter(Boolean).join(' · '),
+    subs:storySubtitles(track),
     lines:lines,
-    times:times && times.length === lines.length ? times : null,
-    // Untimed lyrics can't follow the singer, so the clip carries what the
-    // song is about instead.
-    caption:times ? '' : getTrackSummary(track),
+    times:times,
+    words:times ? storyLyricWords(track, lines, times) : null,
+    layout:null,
+    // Without words to follow -- untimed lyrics, or a stretch with no
+    // singing -- the clip carries what the song is about instead.
+    caption:getTrackSummary(track),
     wrapped:{}
   };
 }
 
-function storyWrap(g, scene, text, font, maxLines) {
-  var key = font + '|' + maxLines + '|' + text;
+function storyWrap(g, scene, text, font, maxLines, width) {
+  var key = font + '|' + maxLines + '|' + width + '|' + text;
   if (!scene.wrapped[key]) {
     g.font = font;
-    scene.wrapped[key] = wrapStoryText(text, function(s) { return g.measureText(s).width; }, STORY_TEXT_WIDTH, maxLines);
+    scene.wrapped[key] = wrapStoryText(text, function(s) { return g.measureText(s).width; }, width, maxLines);
   }
   return scene.wrapped[key];
 }
 
-// Lines of text centred on the frame; returns the last baseline.
-function drawStoryLines(g, scene, text, font, y, lineHeight, alpha, maxLines) {
-  var lines = storyWrap(g, scene, text, font, maxLines);
+// Lines of text from x (centred on it when the canvas is set to centre);
+// returns the last baseline.
+function drawStoryText(g, scene, text, font, x, y, lineHeight, style, maxLines, width) {
+  var lines = storyWrap(g, scene, text, font, maxLines, width || STORY_TEXT_WIDTH);
   g.font = font;
-  g.globalAlpha = Math.max(0, Math.min(1, alpha));
-  g.fillStyle = '#fff';
-  lines.forEach(function(line, n) { g.fillText(line, STORY_WIDTH / 2, y + n * lineHeight); });
-  g.globalAlpha = 1;
+  g.fillStyle = style;
+  lines.forEach(function(line, n) { g.fillText(line, x, y + n * lineHeight); });
   return y + Math.max(0, lines.length - 1) * lineHeight;
 }
 
-// The line being sung, rising in as it starts while the one before rises
-// out, and the next line waiting underneath.
-function drawStoryWords(g, scene, songT, clipEnd, top) {
-  if (!scene.times) {
-    if (scene.caption) drawStoryLines(g, scene, scene.caption, '500 46px ' + STORY_FONT_SANS, top, 62, .86, 4);
-    return;
+// The subtitle for a place `width` across, or '' without one.
+function storySubtitle(g, scene, font, width) {
+  g.font = font;
+  var fits = scene.subs.filter(function(text) { return g.measureText(text).width <= width; });
+  return fits[0] || scene.subs[scene.subs.length - 1] || '';
+}
+
+// The lines a clip shows, at one type size, each broken into rows of words.
+function storyLyricLayout(g, scene, shown) {
+  var key = shown.first + '-' + shown.last;
+  if (scene.layout && scene.layout.key === key) return scene.layout;
+  function measure(text) { return g.measureText(text).width; }
+  g.font = '700 100px ' + STORY_FONT_SANS;
+  var size = pickStoryLyricSize(scene.lines.slice(shown.first, shown.last + 1), measure, STORY_TEXT_WIDTH, STORY_LYRICS_HEIGHT);
+  var font = '700 ' + size + 'px ' + STORY_FONT_SANS;
+  g.font = font;
+  var rows = {};
+  for (var i = shown.first; i <= shown.last; i++) rows[i] = wrapStoryWords(scene.words[i], measure, STORY_TEXT_WIDTH);
+  scene.layout = { key:key, size:size, font:font, leading:size * STORY_LYRIC_LEADING, rows:rows };
+  return scene.layout;
+}
+
+// One line in big type, lighting up word by word: white once sung, filling
+// from the left while it is held.
+function drawStoryLyric(g, layout, index, y, songT, alpha) {
+  g.font = layout.font;
+  g.globalAlpha = alpha;
+  layout.rows[index].forEach(function(row, n) {
+    row.forEach(function(word) {
+      var x = STORY_LEFT + word.x;
+      var sung = (songT + .08 - word.start) / Math.max(.12, Math.min(1.2, word.end - word.start));
+      if (sung <= 0) g.fillStyle = STORY_UNSUNG;
+      else if (sung >= 1) g.fillStyle = '#fff';
+      else {
+        var fill = g.createLinearGradient(x, 0, x + word.width, 0);
+        fill.addColorStop(Math.max(0, sung - .12), '#fff');
+        fill.addColorStop(Math.min(1, sung + .12), STORY_UNSUNG);
+        g.fillStyle = fill;
+      }
+      g.fillText(word.text, x, y + n * layout.leading);
+    });
+  });
+  g.globalAlpha = 1;
+}
+
+// The line being sung, with the next one small underneath, centred together
+// in their part of the frame. The line before is gone before the new one is
+// in, so the two are never read on top of each other.
+function drawStoryLyrics(g, scene, shown, songT) {
+  var layout = storyLyricLayout(g, scene, shown);
+  var nextFont = '500 50px ' + STORY_FONT_SANS;
+  function next(i) { return i < shown.last ? storyWrap(g, scene, scene.lines[i + 1], nextFont, 2, STORY_TEXT_WIDTH) : []; }
+  function top(i) {
+    var height = layout.rows[i].length * layout.leading + (next(i).length ? 34 + next(i).length * 62 : 0);
+    return STORY_LYRICS_TOP + Math.max(0, (STORY_LYRICS_BOTTOM - STORY_LYRICS_TOP - height) / 2) + layout.size * .82;
   }
-  var times = scene.times;
-  var lineFont = '700 62px ' + STORY_FONT_SANS;
-  var nextFont = '500 42px ' + STORY_FONT_SANS;
-  var i = currentLyricIndex(times, songT, .15);
-  var appear = 1;
-  var bottom = top;
-  if (i >= 0) {
-    appear = Math.min(1, Math.max(0, (songT + .15 - times[i][0]) / .3));
-    if (appear < 1 && i > 0 && songT - times[i - 1][1] < 1.5) {
-      drawStoryLines(g, scene, scene.lines[i - 1], lineFont, top - 56 * appear, 76, Math.pow(1 - appear, 2), 3);
-    }
-    bottom = drawStoryLines(g, scene, scene.lines[i], lineFont, top + 24 * (1 - appear), 76, appear, 3);
-  }
-  var k = i + 1;
-  if (i < 0) {
-    k = 0;
-    while (k < times.length && times[k][0] <= songT) k++;
-  }
-  if (k < times.length && times[k][0] < clipEnd - .3 && times[k][0] - songT < 6) {
-    drawStoryLines(g, scene, scene.lines[k], nextFont, i >= 0 ? bottom + 76 : top, 56, .42 * appear, 2);
+  var at = storyLineAt(scene.times, shown, songT);
+  var arrive = Math.max(0, Math.min(1, (songT - at.since) / .36));
+  if (arrive < .4) drawStoryLyric(g, layout, at.index - 1, top(at.index - 1) - 70 * arrive, songT, 1 - arrive / .4);
+  var show = Math.max(0, (arrive - .3) / .7);
+  var y = top(at.index) + 34 * Math.pow(1 - show, 2);
+  drawStoryLyric(g, layout, at.index, y, songT, show);
+  if (next(at.index).length) {
+    g.globalAlpha = show;
+    drawStoryText(g, scene, scene.lines[at.index + 1], nextFont, STORY_LEFT, y + (layout.rows[at.index].length - 1) * layout.leading + layout.size * .34 + 66, 62, 'rgba(255, 255, 255, .5)', 2);
+    g.globalAlpha = 1;
   }
 }
 
@@ -355,7 +438,7 @@ function drawStoryBars(g, scene, levels, mid) {
   g.beginPath();
   for (var b = 0; b < total; b++) {
     var level = levels[b < n ? n - 1 - b : b - n] || 0;
-    var h = 6 + level * 120;
+    var h = 6 + level * 110;
     var x = x0 + b * step;
     g.moveTo(x, mid - h / 2);
     g.lineTo(x, mid + h / 2);
@@ -378,27 +461,53 @@ function drawStoryMark(g, scene, baseline) {
   g.globalAlpha = 1;
 }
 
+// When the words lead: a small cover beside the title, and the lyrics big.
+function drawStoryWordsLook(g, scene, shown, songT, level) {
+  var mid = STORY_TOP + STORY_THUMB / 2;
+  var side = scene.thumb.width * (1 + level * .03);
+  g.drawImage(scene.thumb, STORY_LEFT + STORY_THUMB / 2 - side / 2, mid - side / 2, side, side);
+  g.textAlign = 'left';
+  var x = STORY_LEFT + STORY_THUMB + 38;
+  var width = STORY_LEFT + STORY_TEXT_WIDTH - x;
+  var titleFont = '800 56px ' + STORY_FONT_DISPLAY;
+  if (storyWrap(g, scene, scene.title, titleFont, 0, width).length > 2) titleFont = '800 44px ' + STORY_FONT_DISPLAY;
+  var rows = storyWrap(g, scene, scene.title, titleFont, 2, width).length;
+  var subFont = '500 34px ' + STORY_FONT_SANS;
+  var sub = storySubtitle(g, scene, subFont, width);
+  // The title and the line under it, centred on the cover.
+  var y = drawStoryText(g, scene, scene.title, titleFont, x, mid - (rows - 1) * 32 - (sub ? 8 : -18), 64, '#fff', 2, width);
+  if (sub) drawStoryText(g, scene, sub, subFont, x, y + 54, 40, 'rgba(255, 255, 255, .72)', 1, width);
+  drawStoryLyrics(g, scene, shown, songT);
+  g.textAlign = 'center';
+}
+
+// When there are no words to follow: the cover big, and what the song is.
+function drawStoryCoverLook(g, scene, level) {
+  var W = STORY_WIDTH;
+  var mid = STORY_TOP + STORY_COVER / 2;
+  storyBloom(g, W / 2, mid, STORY_COVER * (.78 + level * .3), scene.palette.a, .14 + level * .24);
+  var side = scene.cover.width * (1 + level * .03);
+  g.drawImage(scene.cover, (W - side) / 2, mid - side / 2, side, side);
+  var y = drawStoryText(g, scene, scene.title, '800 70px ' + STORY_FONT_DISPLAY, W / 2, STORY_TOP + STORY_COVER + 112, 80, '#fff', 2);
+  var subFont = '500 34px ' + STORY_FONT_SANS;
+  var sub = storySubtitle(g, scene, subFont, STORY_TEXT_WIDTH);
+  if (sub) y = drawStoryText(g, scene, sub, subFont, W / 2, y + 54, 42, 'rgba(255, 255, 255, .72)', 1);
+  if (scene.caption) drawStoryText(g, scene, scene.caption, '500 42px ' + STORY_FONT_SANS, W / 2, y + 80, 56, 'rgba(255, 255, 255, .88)', 3);
+}
+
 // One frame: t seconds into a clip that starts clipStart seconds into the song.
 function drawStoryFrame(g, scene, clipStart, t, clipLength, levels) {
   var W = STORY_WIDTH;
   var level = levels.reduce(function(sum, v) { return sum + v; }, 0) / Math.max(1, levels.length);
+  var shown = scene.words ? storyLineWindow(scene.times, clipStart, clipLength) : null;
   g.globalAlpha = 1;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
   g.drawImage(scene.background, 0, 0);
-  storyBloom(g, W / 2, STORY_COVER_TOP + STORY_COVER / 2, STORY_COVER * (.78 + level * .3), scene.palette.a, .14 + level * .24);
-  var side = scene.cover.width * (1 + level * .03);
-  g.drawImage(scene.cover, (W - side) / 2, STORY_COVER_TOP + STORY_COVER / 2 - side / 2, side, side);
-
-  var y = drawStoryLines(g, scene, scene.title, '800 74px ' + STORY_FONT_DISPLAY, STORY_COVER_TOP + STORY_COVER + 130, 84, 1, 2);
-  if (scene.sub) {
-    g.font = '500 34px ' + STORY_FONT_SANS;
-    g.fillStyle = 'rgba(255, 255, 255, .66)';
-    g.fillText(scene.sub, W / 2, y + 58);
-  }
-  drawStoryWords(g, scene, clipStart + t, clipStart + clipLength, 1290);
-  drawStoryBars(g, scene, levels, 1610);
-  drawStoryMark(g, scene, 1752);
+  if (shown) drawStoryWordsLook(g, scene, shown, clipStart + t, level);
+  else drawStoryCoverLook(g, scene, level);
+  drawStoryBars(g, scene, levels, STORY_BARS_Y);
+  drawStoryMark(g, scene, STORY_MARK_Y);
 
   var fade = storyFade(t, clipLength);
   if (fade < 1) {
@@ -416,22 +525,20 @@ function storyStillLevels(n) {
   return out;
 }
 
-// The dialog's preview: a still from the clip, at the first line it shows.
+// The dialog's preview: a still from the clip, partway through the first
+// line it shows.
 function drawStoryPreview() {
   var canvas = document.getElementById('story-canvas');
   var scene = _storyScene;
   if (!canvas || !scene || !_story || scene.trackId !== _story.trackId || _story.phase === 'recording' || _story.phase === 'done') return;
-  var t = Math.min(2, _story.length / 2);
-  if (scene.times) {
-    for (var i = 0; i < scene.times.length; i++) {
-      var at = scene.times[i][0] - _story.start;
-      if (at >= .2) {
-        if (at < _story.length - 1) t = at + .5;
-        break;
-      }
-    }
+  var length = storyClipEnd().length;
+  var shown = scene.times && storyLineWindow(scene.times, _story.start, length);
+  var t = Math.min(2, length / 2);
+  if (shown) {
+    var line = scene.times[shown.first];
+    t = Math.max(.1, Math.min(length - 1, line[0] - _story.start + Math.min(3, line[1] - line[0]) * .6));
   }
-  drawStoryFrame(canvas.getContext('2d'), scene, _story.start, t, _story.length, storyStillLevels(STORY_BARS));
+  drawStoryFrame(canvas.getContext('2d'), scene, _story.start, t, length, storyStillLevels(STORY_BARS));
 }
 
 // ── Recording ─────────────────────────────────────────────────────────
@@ -456,14 +563,69 @@ async function loadStoryAudio(track) {
   return buffer;
 }
 
+// The first recording after the app opens has to wake the device's video
+// encoder. That takes a few seconds (2.5 in Chrome on a PC) and every frame
+// drawn meanwhile is lost, so the clip used to freeze near its start. A
+// throwaway recording is made as the dialog opens instead: the recorder's
+// 'start' event comes with its first encoded data, which is when it is
+// awake. Resolves either way -- a clip that might stall beats no clip.
+var STORY_WARM_LEAST_MS = 600;    // Safari sends 'start' at once, awake or not
+var STORY_WARM_MOST_MS = 6000;
+
+function warmStoryRecorder() {
+  if (_storyWarm && _storyWarm.busy) return _storyWarm.ready;
+  var warm = _storyWarm = { busy:true, ready:null };
+  warm.ready = new Promise(function(resolve) {
+    var began = Date.now();
+    var stream = null;
+    var recorder = null;
+    var painting = null;
+    var limit = null;
+    function done() {
+      if (!warm.busy) return;
+      warm.busy = false;
+      clearInterval(painting);
+      clearTimeout(limit);
+      try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (e) {}
+      if (stream) stream.getTracks().forEach(function(track) { track.stop(); });
+      resolve();
+    }
+    try {
+      var canvas = storyCanvas(STORY_WIDTH, STORY_HEIGHT);
+      var g = canvas.getContext('2d');
+      var shade = 0;
+      var paint = function() {
+        shade = (shade + 7) % 60;
+        g.fillStyle = 'rgb(' + shade + ', ' + shade + ', ' + shade + ')';
+        g.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
+      };
+      paint();
+      stream = canvas.captureStream(30);
+      recorder = new MediaRecorder(stream, {
+        mimeType:pickStoryFormat(function(type) { return MediaRecorder.isTypeSupported(type); }).type,
+        videoBitsPerSecond:5000000
+      });
+      recorder.onstart = function() { setTimeout(done, Math.max(0, STORY_WARM_LEAST_MS - (Date.now() - began))); };
+      recorder.onerror = done;
+      limit = setTimeout(done, STORY_WARM_MOST_MS);
+      painting = setInterval(paint, 33);
+      recorder.start(100);
+    } catch (e) {
+      done();
+    }
+  });
+  return warm.ready;
+}
+
 // Plays the clip's stretch of the song into a recorder alongside the
-// canvas, drawing each frame as it goes. Resolves with { blob, format }.
-function recordStoryClip(buffer, scene, clipStart, length) {
+// canvas, drawing each frame as it goes. end: how long the clip runs and how
+// its sound fades (pickStoryEnd). Resolves with { blob, format }.
+function recordStoryClip(buffer, scene, clipStart, end) {
   return new Promise(function(resolve, reject) {
     var ctx = _audioContext;
     var canvas = document.getElementById('story-canvas');
     var g = canvas.getContext('2d');
-    var clipLength = Math.max(1, Math.min(length, buffer.duration - clipStart));
+    var clipLength = Math.max(1, Math.min(end.length, buffer.duration - clipStart));
     var format = pickStoryFormat(function(type) { return MediaRecorder.isTypeSupported(type); });
     var dest = ctx.createMediaStreamDestination();
     var gain = ctx.createGain();
@@ -515,7 +677,7 @@ function recordStoryClip(buffer, scene, clipStart, length) {
     var t0 = ctx.currentTime + .15;
     gain.gain.setValueAtTime(0, t0);
     gain.gain.linearRampToValueAtTime(1, t0 + .3);
-    gain.gain.setValueAtTime(1, t0 + clipLength - .8);
+    gain.gain.setValueAtTime(1, t0 + Math.max(.3, clipLength - end.fade));
     gain.gain.linearRampToValueAtTime(0, t0 + clipLength);
     source.start(t0, clipStart, clipLength);
 
@@ -558,15 +720,24 @@ async function makeStoryClip() {
     if (!_story || _story.trackId !== track.id) return;
     // The real length may differ from the stored one.
     _story.start = Math.min(_story.start, Math.max(0, buffer.duration - _story.length));
-    // The preview still becomes the finished video's poster: its first
-    // frame is the fade in from black.
+    if (_storyWarm && _storyWarm.busy) {
+      _story.waking = true;
+      renderStoryDialog();
+      await _storyWarm.ready;
+      if (!_story || _story.trackId !== track.id) return;
+      _story.waking = false;
+    }
+    var end = storyClipEnd();
+    _story.seconds = end.length;
+    // The preview still, words half sung, becomes the finished video's
+    // poster and its picture in the list.
     drawStoryPreview();
     var still = await storyStillBlob(document.getElementById('story-canvas'));
     if (!_story || _story.trackId !== track.id) return;
     _story.phase = 'recording';
     _story.progress = 0;
     renderStoryDialog();
-    var result = await recordStoryClip(buffer, _storyScene, _story.start, _story.length);
+    var result = await recordStoryClip(buffer, _storyScene, _story.start, end);
     _storyRun = null;
     if (!_story || _story.trackId !== track.id) return;
     _story.url = URL.createObjectURL(result.blob);
@@ -576,7 +747,7 @@ async function makeStoryClip() {
     _story.phase = 'done';
     renderStoryDialog();
     var kept = await keepStoryClip(_story.file, still, {
-      trackId:track.id, title:track.title || 'Untitled', start:_story.start, length:_story.length,
+      trackId:track.id, title:track.title || 'Untitled', start:_story.start, length:Math.round(_story.seconds),
       ext:result.format.ext, type:_story.file.type, size:_story.file.size, at:new Date().toISOString()
     });
     if (_story && kept && _story.phase === 'done' && !_story.viewing) _story.clipId = kept.id;
@@ -656,7 +827,7 @@ function storyClipStillKey(id) {
 }
 
 // The preview at half size as a JPEG: the finished clip's poster and its
-// picture in the list. (A clip's first frame is the fade in from black.)
+// picture in the list.
 function storyStillBlob(canvas) {
   return new Promise(function(resolve) {
     try {
@@ -850,6 +1021,7 @@ function renderStoryWhen() {
     best.hidden = onBest || !reason;
     if (reason) best.textContent = reason[1];
   }
+  if (storyEditable() && _story.phase === 'setup') document.getElementById('story-note').textContent = storyNote(storyTrack());
 }
 
 function renderStoryProgress(t, total) {
@@ -862,12 +1034,12 @@ function renderStoryProgress(t, total) {
 function storyNote(track) {
   var phase = _story.phase;
   if (phase === 'setup' && _story.timing) return 'Timing the lyrics first, so the words land when they’re sung. About half a minute.';
-  if (phase === 'loading') return 'Getting the song…';
+  if (phase === 'loading') return _story.waking ? 'Getting the recorder ready…' : 'Getting the song…';
   if (phase === 'error') return _story.error;
   if (phase === 'done') {
     var ext = _story.file.name.split('.').pop().toUpperCase();
     var shown = _story.viewing;
-    var what = 'a ' + (shown ? shown.length : _story.length) + '-second ' + ext + ', ' + formatFileSize(_story.file.size) + '.';
+    var what = 'a ' + (shown ? shown.length : Math.round(_story.seconds)) + '-second ' + ext + ', ' + formatFileSize(_story.file.size) + '.';
     var note = shown
       ? 'Made ' + storyClipAge(shown.at) + ', from ' + fmtTime(shown.start) + ' of the song: ' + what
       : 'Ready: ' + what + (_story.clipId ? ' A copy stays on this device with your last ' + STORY_KEEP + ' clips.' : '');
@@ -880,7 +1052,11 @@ function storyNote(track) {
       ? 'These lyrics aren’t timed yet, so the clip shows what the song is about instead.'
       : 'These lyrics aren’t timed yet, so the clip shows the cover and the sound.';
   }
-  return 'The lyrics appear as they’re sung.';
+  var end = storyClipEnd();
+  var runs = Math.round(end.length);
+  if (!storyLineWindow(storyTimes(track), _story.start, end.length)) return 'Nothing is sung in this part, so the clip shows the cover and the sound.';
+  return 'The lyrics light up word by word as they’re sung.'
+    + (end.clean && runs !== _story.length ? ' It runs ' + runs + ' seconds, to end on a finished line.' : '');
 }
 
 function renderStoryDialog() {
@@ -933,7 +1109,7 @@ function renderStoryDialog() {
   var note = document.getElementById('story-note');
   note.textContent = storyNote(track);
   note.classList.toggle('is-error', phase === 'error');
-  if (phase === 'recording') renderStoryProgress(_story.progress * _story.length, _story.length);
+  if (phase === 'recording') renderStoryProgress(_story.progress * _story.seconds, _story.seconds);
 
   var actions;
   if (phase === 'loading' || phase === 'recording') {
