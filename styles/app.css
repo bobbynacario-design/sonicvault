@@ -3212,6 +3212,9 @@ body.light #sv-toast{background:rgba(255,255,255,.96);color:#171414}
 .story-chip:hover:not([disabled]){color:var(--text);background:var(--surface-hover)}
 .story-chip[aria-pressed="true"]{background:var(--accent-dynamic-soft);color:var(--accent-dynamic)}
 .story-chip[disabled]{cursor:default;opacity:.6}
+.story-act{display:inline-flex;align-items:center;gap:.45rem;color:var(--text)}
+.story-act .ic{width:14px;height:14px}
+.story-start-row{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;margin-top:.15rem}
 .story-when{font-size:15px;font-weight:600;color:var(--text)}
 .story-when span{font-weight:500;color:var(--muted)}
 .story-start{width:100%}
@@ -3267,6 +3270,7 @@ body.light #sv-toast{background:rgba(255,255,255,.96);color:#171414}
 @media (max-width:640px){
   .story-body{grid-template-columns:1fr;gap:1rem}
   .story-stage{width:min(220px, 58vw);margin:0 auto}
+  .story-chip,.story-best{min-height:44px}
   /* Full labels, wrapping to a second row, rather than squeezed to the
      phone dialog's equal thirds. */
   #story-actions .sec-action{flex:1 0 auto}

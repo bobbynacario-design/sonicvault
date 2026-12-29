@@ -2,7 +2,8 @@
 // story -- the lyrics big, lighting up word by word as they are sung, with
 // the cover, the sound moving under them, and the SonicVault mark. Drawn on a canvas and recorded with
 // MediaRecorder while the song plays silently into it, so a 15-second clip
-// takes 15 seconds to make. Which part of the song, where it ends, text
+// takes 15 seconds to make. "Listen" plays the same sound and picture first,
+// out loud and without recording. Which part of the song, where it ends, text
 // wrapping and the recording format are worked out in js/data/story.js.
 //
 // Every finished clip is also kept on this device -- the last STORY_KEEP of
@@ -33,6 +34,8 @@ var _storyScene = null;      // pictures and pre-painted layers for the open son
 var _storyBuffer = null;     // { id, buffer }: the open song, decoded once
 var _storyRun = null;        // the recording in progress: { cancel }
 var _storyWarm = null;       // the recorder being woken: { busy, ready }
+var _storyListen = null;     // the clip being listened to: { sound, frame, timer }
+var _storyFetch = null;      // { id, ready }: the open song on its way
 var STORY_CLIP_CACHE = 'sv-clips-v1';
 var _storyClips = null;      // [{ id, trackId, title, start, length, ext, type, size, at }], newest first
 var _storyStills = {};       // clip id -> object URL of its still
@@ -86,6 +89,7 @@ function onStoryClipClosed() {
 }
 
 function resetStoryClip() {
+  stopStoryListen();
   if (_storyRun) _storyRun.cancel();
   _storyRun = null;
   releaseStoryResult();
@@ -550,17 +554,182 @@ function decodeStoryAudio(data) {
   });
 }
 
-async function loadStoryAudio(track) {
-  if (_storyBuffer && _storyBuffer.id === track.id) return _storyBuffer.buffer;
+// The open song, decoded: once, however many of Listen and Make ask for it.
+function loadStoryAudio(track) {
+  if (_storyBuffer && _storyBuffer.id === track.id) return Promise.resolve(_storyBuffer.buffer);
+  if (_storyFetch && _storyFetch.id === track.id) return _storyFetch.ready;
+  var fetching = _storyFetch = { id:track.id, ready:null };
+  fetching.ready = fetchStoryAudio(track).then(function(buffer) {
+    if (_storyFetch === fetching) _storyFetch = null;
+    if (_story && _story.trackId === track.id) _storyBuffer = { id:track.id, buffer:buffer };
+    return buffer;
+  }, function(e) {
+    if (_storyFetch === fetching) _storyFetch = null;
+    throw e;
+  });
+  return fetching.ready;
+}
+
+async function fetchStoryAudio(track) {
   var src = track.audioURL || track.audioData;
   // Tagged like the waveform sweep: sw.js hands over a cached copy when it
   // has one and otherwise fetches without caching.
   if (/^https?:/.test(src)) src += (src.indexOf('?') === -1 ? '?' : '&') + 'sv-wave=1';
   var response = await fetch(src, { mode:'cors' });
   if (!response.ok) throw new Error('Couldn’t download the song (' + response.status + ').');
-  var buffer = await decodeStoryAudio(await response.arrayBuffer());
-  _storyBuffer = { id:track.id, buffer:buffer };
-  return buffer;
+  return decodeStoryAudio(await response.arrayBuffer());
+}
+
+// The clip's stretch of the song, faded as the clip fades, into `out`: the
+// recorder, or the speakers when listening. begin() starts it and returns
+// the moment, on the audio clock, that the clip's first frame belongs to.
+function makeStorySound(ctx, buffer, out) {
+  var source = ctx.createBufferSource();
+  var gain = ctx.createGain();
+  var analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = .78;
+  source.buffer = buffer;
+  source.connect(gain);
+  gain.connect(analyser);
+  analyser.connect(out);
+  var freq = new Uint8Array(analyser.frequencyBinCount);
+  return {
+    begin:function(clipStart, clipLength, fade) {
+      var t0 = ctx.currentTime + .15;
+      gain.gain.setValueAtTime(0, t0);
+      gain.gain.linearRampToValueAtTime(1, t0 + .3);
+      gain.gain.setValueAtTime(1, t0 + Math.max(.3, clipLength - fade));
+      gain.gain.linearRampToValueAtTime(0, t0 + clipLength);
+      source.start(t0, clipStart, clipLength);
+      return t0;
+    },
+    levels:function() {
+      analyser.getByteFrequencyData(freq);
+      return storyBarLevels(freq, STORY_BARS);
+    },
+    stop:function() {
+      try { source.stop(); } catch (e) {}
+      [source, gain, analyser].forEach(function(node) { try { node.disconnect(); } catch (e) {} });
+    }
+  };
+}
+
+// ── Listening first ───────────────────────────────────────────────────
+
+// Plays the clip as it stands in the dialog, words and all, so its start
+// and end can be judged before spending the time to record it.
+async function toggleStoryListen() {
+  if (_storyListen) { stopStoryListen(); drawStoryPreview(); return; }
+  var track = storyTrack();
+  if (!track || !storyEditable() || _story.timing) return;
+  var listen = _storyListen = { sound:null, frame:0, timer:null };
+  renderStoryListen();
+  pausePlayerForStory();
+  var Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!_audioContext) _audioContext = new Ctx();
+  try {
+    // First, while the tap still counts as a gesture.
+    _audioContext.resume().catch(function() {});
+    var buffer = await loadStoryAudio(track);
+    if (_storyListen !== listen) return;
+    if (!_storyScene || _storyScene.trackId !== track.id) await prepareStoryScene(track);
+    if (_storyListen !== listen) return;
+    playStoryListen(listen, buffer);
+  } catch (e) {
+    if (_storyListen !== listen) return;
+    console.warn('Story clip not played:', e);
+    stopStoryListen();
+    showToast('Couldn’t play the song. Check your connection and try again.');
+  }
+}
+
+// The vault's player and the clip never play over each other.
+function pausePlayerForStory() {
+  if (typeof singerClock === 'function' && singerClock() !== _audio) singerClock().pause();
+  if (_isPlaying) togglePlayback();
+  if (!pausePlayerForStory.bound) {
+    pausePlayerForStory.bound = true;
+    onPlayerEvent('play', function() {
+      if (!_storyListen) return;
+      stopStoryListen();
+      drawStoryPreview();
+    });
+  }
+}
+
+function playStoryListen(listen, buffer) {
+  var ctx = _audioContext;
+  var scene = _storyScene;
+  var clipStart = _story.start = Math.min(_story.start, Math.max(0, buffer.duration - 1));
+  var end = storyClipEnd();
+  var clipLength = Math.max(1, Math.min(end.length, buffer.duration - clipStart));
+  var g = document.getElementById('story-canvas').getContext('2d');
+  var volume = ctx.createGain();
+  volume.gain.value = typeof _userVolume === 'number' ? _userVolume : 1;
+  volume.connect(ctx.destination);
+  var sound = listen.sound = makeStorySound(ctx, buffer, volume);
+  var t0 = sound.begin(clipStart, clipLength, end.fade);
+  renderStoryListen();
+  function frame() {
+    if (_storyListen !== listen || listen.sound !== sound) return;
+    var t = Math.max(0, ctx.currentTime - t0);
+    if (t >= clipLength) {
+      stopStoryListen();
+      drawStoryPreview();
+      return;
+    }
+    drawStoryFrame(g, scene, clipStart, t, clipLength, sound.levels());
+    paintStoryProgress(t / clipLength);
+    listen.frame = requestAnimationFrame(frame);
+  }
+  frame();
+}
+
+function silenceStoryListen(listen) {
+  cancelAnimationFrame(listen.frame);
+  clearTimeout(listen.timer);
+  if (listen.sound) listen.sound.stop();
+  listen.sound = null;
+}
+
+function stopStoryListen() {
+  if (!_storyListen) return;
+  silenceStoryListen(_storyListen);
+  _storyListen = null;
+  renderStoryListen();
+}
+
+// The start or length changed while listening: quiet at once, and on again
+// from the new place when the slider rests. (Still loading, it will read
+// the new place when it starts.)
+function restartStoryListen() {
+  var listen = _storyListen;
+  if (!listen || (!listen.sound && !listen.timer)) return;
+  silenceStoryListen(listen);
+  listen.timer = setTimeout(function() {
+    listen.timer = null;
+    if (_storyListen === listen && _storyBuffer) playStoryListen(listen, _storyBuffer.buffer);
+  }, 250);
+}
+
+function renderStoryListen() {
+  var btn = document.getElementById('story-listen');
+  var loading = !!_storyListen && !_storyListen.sound && !_storyListen.timer;
+  if (btn) {
+    btn.innerHTML = icon(_storyListen ? 'stop' : 'play') + '<span>' + (loading ? 'Loading…' : _storyListen ? 'Stop' : 'Listen') + '</span>';
+    btn.setAttribute('aria-label', _storyListen ? 'Stop listening' : 'Listen to this part of the song');
+  }
+  var progress = document.getElementById('story-progress');
+  if (progress && (!_story || _story.phase !== 'recording')) {
+    progress.hidden = !_storyListen || loading;
+    if (progress.hidden) paintStoryProgress(0);
+  }
+}
+
+function paintStoryProgress(part) {
+  var bar = document.querySelector('#story-progress span');
+  if (bar) bar.style.width = Math.round(Math.min(1, part) * 100) + '%';
 }
 
 // The first recording after the app opens has to wake the device's video
@@ -627,29 +796,19 @@ function recordStoryClip(buffer, scene, clipStart, end) {
     var g = canvas.getContext('2d');
     var clipLength = Math.max(1, Math.min(end.length, buffer.duration - clipStart));
     var format = pickStoryFormat(function(type) { return MediaRecorder.isTypeSupported(type); });
-    var dest = ctx.createMediaStreamDestination();
-    var gain = ctx.createGain();
-    var analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = .78;
-    var source = ctx.createBufferSource();
-    source.buffer = buffer;
     // Into the recording only: nothing plays out loud.
-    source.connect(gain);
-    gain.connect(analyser);
-    analyser.connect(dest);
+    var dest = ctx.createMediaStreamDestination();
+    var sound = makeStorySound(ctx, buffer, dest);
     var video = canvas.captureStream(30);
     var stream = new MediaStream(video.getVideoTracks().concat(dest.stream.getAudioTracks()));
     var recorder = new MediaRecorder(stream, { mimeType:format.type, videoBitsPerSecond:5000000, audioBitsPerSecond:160000 });
     var chunks = [];
-    var freq = new Uint8Array(analyser.frequencyBinCount);
     var cancelled = false;
     var finished = false;
     var lastSecond = -1;
 
     function cleanup() {
-      try { source.stop(); } catch (e) {}
-      [source, gain, analyser].forEach(function(node) { try { node.disconnect(); } catch (e) {} });
+      sound.stop();
       stream.getTracks().forEach(function(track) { track.stop(); });
       video.getTracks().forEach(function(track) { track.stop(); });
     }
@@ -674,18 +833,12 @@ function recordStoryClip(buffer, scene, clipStart, end) {
 
     drawStoryFrame(g, scene, clipStart, 0, clipLength, storyBarLevels(null, STORY_BARS));
     recorder.start(1000);
-    var t0 = ctx.currentTime + .15;
-    gain.gain.setValueAtTime(0, t0);
-    gain.gain.linearRampToValueAtTime(1, t0 + .3);
-    gain.gain.setValueAtTime(1, t0 + Math.max(.3, clipLength - end.fade));
-    gain.gain.linearRampToValueAtTime(0, t0 + clipLength);
-    source.start(t0, clipStart, clipLength);
+    var t0 = sound.begin(clipStart, clipLength, end.fade);
 
     function frame() {
       if (finished) return;
       var t = Math.max(0, ctx.currentTime - t0);
-      analyser.getByteFrequencyData(freq);
-      drawStoryFrame(g, scene, clipStart, Math.min(t, clipLength), clipLength, storyBarLevels(freq, STORY_BARS));
+      drawStoryFrame(g, scene, clipStart, Math.min(t, clipLength), clipLength, sound.levels());
       if (_story) {
         _story.progress = Math.min(1, t / clipLength);
         if (Math.floor(t) !== lastSecond) {
@@ -705,26 +858,32 @@ function recordStoryClip(buffer, scene, clipStart, end) {
 async function makeStoryClip() {
   var track = storyTrack();
   if (!track || !storyEditable() || _story.timing) return;
+  stopStoryListen();
+  var making = _story.making = {};
+  // Closed, or cancelled before the recording began.
+  function gone() { return !_story || _story.making !== making; }
   var Ctx = window.AudioContext || window.webkitAudioContext;
   if (!_audioContext) _audioContext = new Ctx();
   // First, while the tap still counts as a gesture: browsers keep audio
   // suspended until the page is touched.
   try { await _audioContext.resume(); } catch (e) {}
+  if (gone()) return;
   _story.phase = 'loading';
+  _story.waking = false;
   _story.error = '';
   renderStoryDialog();
   try {
     var buffer = await loadStoryAudio(track);
-    if (!_story || _story.trackId !== track.id) return;
+    if (gone()) return;
     if (!_storyScene || _storyScene.trackId !== track.id) await prepareStoryScene(track);
-    if (!_story || _story.trackId !== track.id) return;
+    if (gone()) return;
     // The real length may differ from the stored one.
     _story.start = Math.min(_story.start, Math.max(0, buffer.duration - _story.length));
     if (_storyWarm && _storyWarm.busy) {
       _story.waking = true;
       renderStoryDialog();
       await _storyWarm.ready;
-      if (!_story || _story.trackId !== track.id) return;
+      if (gone()) return;
       _story.waking = false;
     }
     var end = storyClipEnd();
@@ -733,13 +892,13 @@ async function makeStoryClip() {
     // poster and its picture in the list.
     drawStoryPreview();
     var still = await storyStillBlob(document.getElementById('story-canvas'));
-    if (!_story || _story.trackId !== track.id) return;
+    if (gone()) return;
     _story.phase = 'recording';
     _story.progress = 0;
     renderStoryDialog();
     var result = await recordStoryClip(buffer, _storyScene, _story.start, end);
+    if (gone()) return;
     _storyRun = null;
-    if (!_story || _story.trackId !== track.id) return;
     _story.url = URL.createObjectURL(result.blob);
     _story.file = new File([result.blob], storyFileName(track.title, result.format.ext), { type:result.blob.type });
     _story.poster = still ? URL.createObjectURL(still) : '';
@@ -752,8 +911,8 @@ async function makeStoryClip() {
     });
     if (_story && kept && _story.phase === 'done' && !_story.viewing) _story.clipId = kept.id;
   } catch (e) {
+    if (gone()) return;
     _storyRun = null;
-    if (!_story) return;
     if (e && e.cancelled) {
       _story.phase = 'setup';
     } else {
@@ -767,7 +926,12 @@ async function makeStoryClip() {
 }
 
 function cancelStoryClip() {
-  if (_storyRun) _storyRun.cancel();
+  if (_storyRun) { _storyRun.cancel(); return; }
+  if (!_story || _story.phase !== 'loading') return;
+  _story.making = null;
+  _story.phase = 'setup';
+  renderStoryDialog();
+  drawStoryPreview();
 }
 
 function makeAnotherStoryClip() {
@@ -803,6 +967,77 @@ function saveStoryClip() {
   document.body.appendChild(link);
   link.click();
   link.remove();
+}
+
+// ── The song's link ───────────────────────────────────────────────────
+
+// The song the clip on show came from: a kept clip may be another song's.
+function storyLinkTrack() {
+  return _story ? getVaultTrack(_story.viewing ? _story.viewing.trackId : _story.trackId) : null;
+}
+
+// A video can't be tapped through to the song, so its link goes beside it.
+// Copying a private song's link means making the song public, which is
+// asked first and happens only once the public page is really there.
+async function copyStorySongLink() {
+  var track = storyLinkTrack();
+  if (!track || _story.linking) return;
+  if (track.shared) { copyStoryLink(track.id, false); return; }
+  var title = track.title || 'Untitled';
+  if (_coverDemoActive) { showToast('The demo’s songs can’t be shared.'); return; }
+  if (!syncOwnerReady() || !window.fbPublishShare) { showToast('Sign in to make a link for this song.'); return; }
+  if (navigator.onLine === false) { showToast('You’re offline. Connect to make a link for this song.'); return; }
+  if (revokingShares.has('track:' + track.id)) { showToast('This song’s link is still being taken down.'); return; }
+  if (!confirm('“' + title + '” is private. Make it public?\n\nAnyone with the link will be able to play it and read its lyrics. You can take the link down again from the song’s menu.')) return;
+  var dialog = _story;
+  dialog.linking = true;
+  renderStoryLink();
+  try {
+    await window.fbPublishShare('track', track.id, buildTrackSharePayload(Object.assign({}, track, { shared:true })));
+  } catch (e) {
+    console.error('Track share publish failed:', e);
+    showToast('Couldn’t make the link, so the song is still private.');
+    return;
+  } finally {
+    dialog.linking = false;
+    renderStoryLink();
+  }
+  // The page is up whatever happened here meanwhile, so the song says so.
+  track = getVaultTrack(track.id);
+  if (!track) return;
+  track.shared = true;
+  persistTracks();
+  rememberShareSignature(track);
+  renderTracks();
+  renderStoryLink();
+  copyStoryLink(track.id, true);
+}
+
+// justMade: some browsers refuse to copy once the tap is a few seconds old.
+// The link is there by then, so a second tap copies it.
+function copyStoryLink(id, justMade) {
+  copyText(buildShareURL('track', id)).then(function() {
+    showToast(justMade ? 'The song is public now, and its link is copied' : 'Song link copied');
+  }, function() {
+    showToast(justMade ? 'The link is ready. Tap Copy song link once more to copy it.' : 'Couldn’t copy the link in this browser.');
+  });
+}
+
+function storyLinkHTML() {
+  var track = storyLinkTrack();
+  if (!track) return '';
+  var busy = _story.linking;
+  return '<div class="story-label">Song link</div>'
+    + '<p class="story-note">' + (track.shared
+        ? 'People can’t tap from a video to the song. Add its link as a link sticker, or in your caption.'
+        : 'This song is private, so it has no link yet. You’ll be asked before it is made public.') + '</p>'
+    + '<button type="button" class="story-chip story-act"' + (busy ? ' disabled' : '') + ' onclick="copyStorySongLink()">'
+    + (busy ? 'Making the link…' : 'Copy song link') + '</button>';
+}
+
+function renderStoryLink() {
+  var box = document.getElementById('story-link');
+  if (box) box.innerHTML = storyLinkHTML();
 }
 
 // ── Kept clips ────────────────────────────────────────────────────────
@@ -915,6 +1150,7 @@ async function openKeptStoryClip(id) {
   var blob = await response.blob();
   var poster = await storyStillURL(id);
   if (!_story || _story.phase === 'loading' || _story.phase === 'recording') return;
+  stopStoryListen();
   releaseStoryResult();
   _story.url = URL.createObjectURL(blob);
   _story.file = new File([blob], storyFileName(clip.title, clip.ext), { type:clip.type || blob.type || 'video/mp4' });
@@ -985,6 +1221,7 @@ function setStoryLength(seconds) {
   else _story.start = Math.min(_story.start, Math.max(0, storyDuration(storyTrack()) - seconds));
   renderStoryDialog();
   drawStoryPreview();
+  restartStoryListen();
 }
 
 function onStoryStartInput(value) {
@@ -992,6 +1229,7 @@ function onStoryStartInput(value) {
   _story.start = Number(value) || 0;
   renderStoryWhen();
   drawStoryPreview();
+  restartStoryListen();
 }
 
 function useBestStoryStart() {
@@ -1001,6 +1239,7 @@ function useBestStoryStart() {
   if (slider) slider.value = _story.start;
   renderStoryWhen();
   drawStoryPreview();
+  restartStoryListen();
 }
 
 var STORY_REASONS = {
@@ -1025,8 +1264,7 @@ function renderStoryWhen() {
 }
 
 function renderStoryProgress(t, total) {
-  var bar = document.querySelector('#story-progress span');
-  if (bar) bar.style.width = Math.round(Math.min(1, t / total) * 100) + '%';
+  paintStoryProgress(t / total);
   var note = document.getElementById('story-note');
   if (note) note.textContent = 'Recording… ' + fmtTime(Math.min(t, total)) + ' of ' + fmtTime(total) + '. Keep this screen open until it finishes.';
 }
@@ -1087,7 +1325,7 @@ function renderStoryDialog() {
 
   var maxStart = Math.max(0, storyDuration(track) - _story.length);
   var locked = !storyEditable() || _story.timing;
-  document.getElementById('story-controls').innerHTML = done ? '' :
+  document.getElementById('story-controls').innerHTML = done ? '<div class="story-field" id="story-link">' + storyLinkHTML() + '</div>' :
       '<div class="story-field">'
     +   '<div class="story-label" id="story-length-label">Length</div>'
     +   '<div class="story-chips" role="group" aria-labelledby="story-length-label">'
@@ -1102,9 +1340,13 @@ function renderStoryDialog() {
     +   '<div class="story-when" id="story-when"></div>'
     +   '<input type="range" class="vol-slider story-start" id="story-start" min="0" max="' + maxStart + '" step="0.5" value="' + _story.start + '"'
     +     (locked || !maxStart ? ' disabled' : '') + ' oninput="onStoryStartInput(this.value)">'
-    +   '<button type="button" class="story-best" id="story-best"' + (locked ? ' disabled' : '') + ' onclick="useBestStoryStart()" hidden></button>'
+    +   '<div class="story-start-row">'
+    +     '<button type="button" class="story-chip story-act" id="story-listen"' + (locked ? ' disabled' : '') + ' onclick="toggleStoryListen()"></button>'
+    +     '<button type="button" class="story-best" id="story-best"' + (locked ? ' disabled' : '') + ' onclick="useBestStoryStart()" hidden></button>'
+    +   '</div>'
     + '</div>';
   renderStoryWhen();
+  renderStoryListen();
 
   var note = document.getElementById('story-note');
   note.textContent = storyNote(track);
